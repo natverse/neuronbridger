@@ -82,7 +82,7 @@
 #' @export
 neuronbridge_avoid <- function(search,
                          avoid,
-                         version = "v2_1_1",
+                         version = neuronbridge_version(),
                          threshold = 23000){
 
   # First run a search for the favoured IDs
@@ -197,7 +197,7 @@ neuronbridge_avoid <- function(search,
 #' @export
 neuronbridge_line_contents <- function(line,
                                        neuprintr = TRUE,
-                                       version = "v2_1_1",
+                                       version = neuronbridge_version(),
                                        threshold = 23000){
   # Just one line!
   if(length(line)>1){
@@ -226,8 +226,10 @@ neuronbridge_line_contents <- function(line,
            "remotes::install_github('natverse/neuprintr')")
     }
     hemi  = subset(line.searched, grepl("Hemibrain|hemibrain", line.searched$libraryName))
-    hemi2 = neuprintr::neuprint_get_meta(hemi$publishedName)
-    hemi2$publishedName = hemi2$bodyid
+    # v3 names are prefixed by data set, e.g. hemibrain:v1.2.1:542634818
+    bodyids = sub("^.*:", "", hemi$publishedName)
+    hemi2 = neuprintr::neuprint_get_meta(bodyids)
+    hemi2$publishedName = hemi$publishedName[match(hemi2$bodyid, bodyids)]
     line.searched = merge(line.searched,hemi2, all.x = TRUE, all.y = FALSE)
   }
 
@@ -241,7 +243,7 @@ neuronbridge_line_contents <- function(line,
 neuronbridge_predict_split <-function(line1,
                                       line2,
                                       neuprintr = TRUE,
-                                      version = "v2_1_1",
+                                      version = neuronbridge_version(),
                                       threshold1 = 23000,
                                       threshold2 = 23000){
   # Just one line1!

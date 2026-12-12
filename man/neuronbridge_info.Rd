@@ -7,7 +7,7 @@
 neuronbridge_info(
   id,
   dataset = c("detect", "by_line", "by_body"),
-  version = "v2_1_1",
+  version = neuronbridge_version(),
   ...
 )
 }
@@ -22,7 +22,9 @@ or a 'body ID' for a neuron from the \href{https://neuprint.janelia.org/help/vid
 or a genetic driver line (\code{"by_line"}). If left at \code{"detect"} then \code{neuronbridger} tries to guess to which \code{id} belongs by using
 \code{neuronbridger:::guess_dataset}.}
 
-\item{version}{the precomputed scores to search. For example, \code{"v2_1_1"} refers to this \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release}.}
+\item{version}{the precomputed scores to search. By default the current \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release},
+as named in \href{https://janelia-neuronbridge-data-prod.s3.amazonaws.com/current.txt}{current.txt}. Give a release, e.g. \code{"v2_1_1"}, to pin an older one.
+From v3 on, connectome neurons are named with their data set, e.g. \code{"hemibrain:v1.2.1:542634818"}.}
 
 \item{...}{methods passed to \code{neuronbridger:::neuronbridge_fetch}.}
 }

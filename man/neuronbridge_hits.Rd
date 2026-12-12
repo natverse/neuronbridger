@@ -5,11 +5,11 @@
 \alias{neuronbridge_search}
 \title{Get EM-LM neuron matches for fly brain neurons from neuronbridge.janelia.org}
 \usage{
-neuronbridge_hits(nb.id, version = "v2_1_1")
+neuronbridge_hits(nb.id, version = neuronbridge_version())
 
 neuronbridge_search(
   id,
-  version = "v2_1_1",
+  version = neuronbridge_version(),
   dataset = c("detect", "by_line", "by_body"),
   threshold = 10000
 )
@@ -18,7 +18,9 @@ neuronbridge_search(
 \item{nb.id}{an internal ID used by \href{https://neuronbridge.janelia.org/}{neuronbridge.janelia.org} to identify neurons/lines. This
 differs from \code{id} used by other functions, and can be found using \code{\link{neuronbridge_info}}.}
 
-\item{version}{the precomputed scores to search. For example, \code{"v2_1_1"} refers to this \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release}.}
+\item{version}{the precomputed scores to search. By default the current \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release},
+as named in \href{https://janelia-neuronbridge-data-prod.s3.amazonaws.com/current.txt}{current.txt}. Give a release, e.g. \code{"v2_1_1"}, to pin an older one.
+From v3 on, connectome neurons are named with their data set, e.g. \code{"hemibrain:v1.2.1:542634818"}.}
 
 \item{id}{character vector. An identifier/identifiers for the neuron(s)/line(s) you wish to search. This can either be a line code
 for a GAL4 line (e.g. \href{https://v2.virtualflybrain.org/org.geppetto.frontend/geppetto?id=VFBexp_FBtp0057908&i=VFB_00017894}{R16F12})
