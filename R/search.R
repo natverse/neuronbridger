@@ -218,6 +218,7 @@ neuronbridge_hits <- function(nb.id,
     nb.hits = plyr::rbind.fill(nb.hits,nb.df)
     rnames = c(rnames, rep_name(nb.df$publishedName))
   }
+  if(!nrow(nb.hits)) return(nb.hits) # some images have no matches
   rnames[duplicated(rnames)] = rep_name(x=rnames[duplicated(rnames)], sep = "_")
   rownames(nb.hits) = rnames
   nb.hits
@@ -248,6 +249,7 @@ neuronbridge_search <- function(id,
     nb.id = nb.info[i,"nb.id"]
     the.id = nb.info[i,"publishedName"]
     nb.hits = neuronbridge_hits(nb.id = nb.id, version = version)
+    if(!nrow(nb.hits)) next
     nb.hits$searched = the.id
     if(!is.null(threshold)){
       nb.hits = subset(nb.hits, nb.hits$normalizedScore >= threshold)

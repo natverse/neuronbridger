@@ -40,3 +40,10 @@ test_that("older releases can still be requested", {
   expect_match(info$imageURL, "\\.png$")
 
 })
+
+test_that("an image with no matches gives an empty result", {
+
+  # an R87C08 MCFO channel
+  expect_equal(nrow(neuronbridge_hits("3005426535713214475", version = "v3_10_0")), 0)
+
+})
