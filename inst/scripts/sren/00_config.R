@@ -6,7 +6,7 @@ SREN_KDRC <- file.path(DATA_ROOT, "KDRC/sren_jrc2018vncf_merged_registration_fem
 TPL_F     <- file.path(DATA_ROOT, "templates/JRC2018_VNC_FEMALE_461.nrrd")
 BANC_MIPS <- file.path(DATA_ROOT, "banc_colormips")                                        # JRC2018_VNC_UNISEX_461/ + VNC_cache_thr100.rds
 PALETTE   <- Sys.getenv("LACROIX_PALETTE", path.expand("~/Projects/banc/BANC-project/settings/paper_colours_lacroix.csv"))
-PY        <- Sys.getenv("NEURONBRIDGER_PY", reticulate::conda_python("r-reticulate"))
+PY        <- Sys.getenv("NEURONBRIDGER_PY"); if (!nzchar(PY)) PY <- reticulate::conda_python("r-reticulate")
 PYDIR     <- system.file("python", package = "neuronbridger")
 ELX_PAR   <- system.file("extdata/elastix_sren", package = "neuronbridger")
 for (d in c("nrrd", "registration", "data", "figures/final", "mip")) dir.create(d, showWarnings = FALSE, recursive = TRUE)

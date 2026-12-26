@@ -11,7 +11,7 @@ R <- "registration"
 # fixed images: template crop + mask; KDRC channels on the same crop
 tc <- tpl_crop(); mask <- tpl_mask(tc); md <- mask_dil(mask, voxdims(tc)); saveRDS(mask, file.path(R, "mask_T3AG.rds"))
 write.im3d(tc, file.path(R, "tpl_T3AG.nrrd"), dtype = "ushort")
-for (c in 0:1) write.im3d(im3d(crop(read.im3d(sprintf("%s/kdrc/ch%d_jrc2018vncf.nrrd", R, c))), voxdims = VD), sprintf("%s/kdrc_ch%d_T3AG.nrrd", R, c), dtype = "ushort")
+for (ch in 0:1) write.im3d(im3d(crop(read.im3d(sprintf("%s/kdrc/ch%d_jrc2018vncf.nrrd", R, ch))), voxdims = VD), sprintf("%s/kdrc_ch%d_T3AG.nrrd", R, ch), dtype = "ushort")
 # moving images: 40x channels smoothed and 4x downsampled in xy (0.78 x 0.78 x 0.70 um)
 dsx <- function(f, out) { im <- read.im3d(f); vd <- voxdims(im); s <- gaussianSmooth(im * 1.0, c(1.5, 1.5, 0.5))
   i <- seq(2, dim(im)[1], 4); j <- seq(2, dim(im)[2], 4)
@@ -63,7 +63,7 @@ K <- pts(read.im3d(file.path(R, "kdrc_ch1_T3AG.nrrd")))
 nc82 <- c(kdrc = file.path(R, "kdrc_ch0_T3AG.nrrd"), affine = file.path(best, "result.0.nrrd"), bspline_coarse = file.path(R, "bs/result.0.nrrd"),
           bspline_fine = file.path(R, "bsf/result.0.nrrd"), to_kdrc_nc82_fine = file.path(R, "kdrc_bs/result.0.nrrd"))
 Q <- do.call(rbind, lapply(names(nc82), function(k) { q <- qc(tc, read.im3d(nc82[[k]]), mask, md)
-  if (k == "kdrc") return(data.frame(reg = k, t(q), gfp_centroid_um = 0, gfp_chamfer_um = 0))
+  if (k == "kdrc") return(data.frame(reg = k, t(q), gfp_centroid_um = 0, gfp_chamfer_40x_to_kdrc = 0, gfp_chamfer_kdrc_to_40x = 0))
   P <- pts(read.im3d(gfp[[k]])); ch <- cham(P, K)
-  data.frame(reg = k, t(q), gfp_centroid_um = sqrt(sum((colMeans(P) - colMeans(K))^2)), gfp_chamfer_um = mean(ch)) }))
+  data.frame(reg = k, t(q), gfp_centroid_um = sqrt(sum((colMeans(P) - colMeans(K))^2)), gfp_chamfer_40x_to_kdrc = ch[1], gfp_chamfer_kdrc_to_40x = ch[2]) }))
 print(Q, digits = 3, row.names = FALSE); write.csv(Q, file.path(R, "registration_qc.csv"), row.names = FALSE)

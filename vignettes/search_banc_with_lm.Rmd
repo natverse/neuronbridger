@@ -165,14 +165,17 @@ under 15 voxels. Then we look for compact bright features.
 source(file.path(Sys.getenv("SREN_SCRIPTS"), "03_signal.R"))
 #> KDRC signal vox 70429 in neuropil 0.19 | 40x 33216 0.16
 #>   feature     x     y     z  extent (x, y, z)   in neuropil
-#>         1   143   260   100   7 x  6 x 22 um     no   (18 um behind the AG tip)
-#>         2   122   229    69   4 x  8 x  8 um     yes  (left of midline)
+#>         1   143   260   100   7 x  6 x 22 um     no   (fly's left, 18 um behind the AG tip)
+#>         2   122   229    69   4 x  8 x  8 um     yes  (fly's right)
 ```
 
 Both features appear in the KDRC GFP and in the 40x chain. Feature 2 is a
 compact solid ovoid in the raw 40x stack, the size and shape of a cell
 body. Feature 1 lies in the cortex, elongated in z and dim in nc82: a
-likely point where cell bodies and the exiting axons converge.
+likely point where cell bodies and the exiting axons converge. (Sides
+follow BANC: bridged right-side somata sit at x below the template
+midline, x = 131 µm.) Overall the GFP is close to bilateral: 51% of it
+lies on the fly's left.
 
 ![SREN GFP in the JRC2018VNCF T3 + AG frame. Grey: template neuropil outline. Circles: compact features.](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_v2_signal.png)
 
@@ -228,7 +231,14 @@ sp  <- e |> dplyr::filter(pre %in% top$post) |> dplyr::mutate(pw = norm * wt[pre
 ```
 
 The three morphology scores agree with each other (Spearman correlation
-between their ranks 0.5–0.9), and they pick the same cells.
+between their ranks 0.5–0.9), and they pick the same cells. Overlap
+scores from the 40x chain rank the cells much as the KDRC GFP does
+(Spearman 0.77).
+
+Each score has a known bias. Reverse NBLAST, which dominates the NBLAST
+mean here, favours small cells (Spearman −0.47 with cell size). Only 109
+of the 847 efferents have a colour-MIP score above zero, so colour-MIP
+ranks below about 110 are ties. Overlap is not mirror-aware.
 
 ![Best rank per BANC cell type for each line of evidence (of 847 efferents), and the nearest soma to a GFP feature. Dashed line: 15 µm.](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_v2_evidence.png)
 
@@ -237,7 +247,7 @@ ranks out of 847:
 
 | BANC cell_type | MANC | side | root_888 | overlap | cMIP | NBLAST | soma to feature (µm) | SPSN 2-hop |
 | :-- | :-- | :-- | :-- | --: | --: | --: | --: | --: |
-| EFFabg40 | MNad13 | R | 720575941460652870 | 3 | 11 | 1 | 17 | 120 |
+| EFFabg40 | MNad13\* | R | 720575941460652870 | 3 | 11 | 1 | 17 | 120 |
 | EFFabg45 | MNad69 | R | 720575941545785276 | 1 | 13 | 10 | 11 | 189 |
 | EFFabg43 | MNad48 | R | 720575941630741730 | 2 | 23 | 2 | 14 | 130 |
 | EFFabg40 | MNad17 | R | 720575941701080794 | 6 | 16 | 6 | 28 | 125 |
@@ -249,7 +259,14 @@ ranks out of 847:
 | *EN00B016* | *EN00B016* | *R* | *720575941659397456* | *78* | *75* | *63* | *39* | *24* |
 
 Italic rows are earlier hypotheses, shown for comparison. A rank of 189
-on SPSN 2-hop means no 2-hop input.
+on SPSN 2-hop means no 2-hop input. \*MANC type assigned automatically,
+not by hand.
+
+All six of the best cells by overlap are right-side cells, although the
+GFP is bilateral. The in-neuropil arbor (around feature 2) is on the
+fly's right, and overlap is not mirror-aware, so the left-side partners of
+these types rank lower. Treat each named cell as standing for its
+left/right pair.
 
 ![The six best cells by morphology (blue, BANC L2 points bridged to JRC2018VNCF) over the SREN GFP (orange).](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_v2_top_candidates.png)
 
