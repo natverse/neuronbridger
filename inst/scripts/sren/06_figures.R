@@ -17,6 +17,8 @@ rq <- read.csv("registration/registration_qc.csv")
 lab <- c(affine = "40x: affine", bspline_fine = "40x: fine B-spline\n(to template)", kdrc = "KDRC whole-cord\nregistration", to_kdrc_nc82_fine = "40x to KDRC nc82\n(same animal)")
 q <- rbind(data.frame(reg = "Previous: PCA + anchor", r = 0.099, gfp = 4.89),
            data.frame(reg = lab[names(lab)], r = rq$r[match(names(lab), rq$reg)], gfp = rq$gfp_centroid_um[match(names(lab), rq$reg)]))
+tq <- read.csv("registration/tip_refinement_qc.csv")
+q <- rbind(q, data.frame(reg = "KDRC + local\nT3/AG refinement", r = tq$r[tq$reg == "kdrc_refined"], gfp = NA))
 q$gfp[q$reg == lab["kdrc"]] <- NA; q$reg <- factor(q$reg, levels = q$reg)
 q$pass <- ifelse(q$r >= 0.62 & q$gfp <= 5, "passes both", ifelse(q$r >= 0.62, "nc82 only", "fails"))
 pc <- c(`passes both` = C_BANC, `nc82 only` = col("ambiguous"), fails = C_GREY)

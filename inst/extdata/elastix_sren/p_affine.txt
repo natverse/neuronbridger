@@ -11,7 +11,7 @@
 (MovingImagePyramid "MovingSmoothingImagePyramid")
 (Interpolator "LinearInterpolator")
 (ResampleInterpolator "FinalBSplineInterpolator")
-(FinalBSplineInterpolationOrder 3)
+(FinalBSplineInterpolationOrder 1)
 (Resampler "DefaultResampler")
 (Metric "AdvancedMattesMutualInformation")
 (NumberOfHistogramBins 32)
@@ -28,3 +28,4 @@
 (RequiredRatioOfValidSamples 0.05)
 (ErodeMask "false")
 (ResultImageFormat "nrrd")
+(ResultImagePixelType "float")

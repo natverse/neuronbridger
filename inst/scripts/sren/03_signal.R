@@ -12,7 +12,7 @@ blobs <- function(a, n = 4) { s <- gaussianSmooth(a, c(2.5, 2.5, 1.6)); b <- s >
   do.call(rbind, lapply(head(names(tb), n), function(k) { w <- which(cc == as.integer(k), arr.ind = TRUE); P <- sweep(w - 1, 2, vd, "*")
     e <- apply(P, 2, function(x) diff(range(x))) + vd; data.frame(blob = k, nvox = nrow(w), x = mean(P[, 1]), y = mean(P[, 2]), z = mean(P[, 3]),
       ext_x = e[1], ext_y = e[2], ext_z = e[3], in_neuropil = mean(mask[w])) })) }
-K <- sig("registration/kdrc_ch1_T3AG.nrrd"); L <- sig("registration/gfp_to_kdrc_nc82_fine/result.nrrd")
+fr <- readRDS("registration/frame_files.rds"); K <- sig(fr$gfp_kdrc); L <- sig(fr$gfp_40x)   # refined KDRC frame
 cat("KDRC signal vox", nrow(K$P), "in neuropil", round(mean(K$inside), 2), "| 40x", nrow(L$P), round(mean(L$inside), 2), "\n")
 bk <- blobs(K$a); bl <- blobs(L$a); print(bk, digits = 3); print(bl, digits = 3)
 cat("template midline x =", (286 - 1) * vd[1], " AG tip y =", (525 - 1) * vd[2], "\n")

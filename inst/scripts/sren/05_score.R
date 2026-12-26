@@ -9,9 +9,10 @@ suppressMessages({library(nat); library(nat.nblast); library(mmand); library(dpl
 B <- readRDS("data/banc_eff_crop_pts.rds"); meta <- B$meta; pts <- B$pts; Sg <- readRDS("data/sren_signal.rds")
 meta$type <- ifelse(is.na(meta$manc_cell_type) | meta$manc_cell_type == "", paste0("banc:", meta$cell_type), meta$manc_cell_type)
 
-## colour-MIP: KDRC GFP (no neuropil mask) -> JRC2018VNCU_HR -> MIP -> search
-v <- read.im3d("registration/kdrc/ch1_jrc2018vncf.nrrd")
-write.nrrd(im3d(array(as.integer(v), dim(v)), voxdims = voxdims(v)), "mip/sren_gfp_jrc2018vncf.nrrd", dtype = "short", enc = "gzip")
+## colour-MIP: refined KDRC GFP (no neuropil mask), padded back into the full JRC2018VNCF grid -> JRC2018VNCU_HR -> MIP -> search
+v <- read.im3d("registration/kdrc/ch1_jrc2018vncf.nrrd"); cr <- read.im3d(readRDS("registration/frame_files.rds")$gfp_kdrc)
+a <- array(0L, dim(v)); a[, 560:1164, ] <- as.integer(pmin(pmax(round(cr / 2), 0), 32767))   # halve: 16-bit GFP into signed short
+write.nrrd(im3d(a, voxdims = voxdims(v)), "mip/sren_gfp_jrc2018vncf.nrrd", dtype = "short", enc = "gzip")
 hr <- jrcvnc2018f_to_jrcvnc2018u_hr_h5(input = "mip/sren_gfp_jrc2018vncf.nrrd", output = "mip/sren_gfp_hr.nrrd", threads = 8L)
 h <- read.nrrd(hr); vx <- abs(diag(attr(h, "header")[["space directions"]]))
 write.nrrd(im3d(array(as.integer(h), dim(h)), voxdims = vx), "mip/sren_gfp_JRC2018VNCU_HR.nrrd", dtype = "short", enc = "gzip")
@@ -21,7 +22,7 @@ idx <- list.files(BANC_MIPS, "VNC.*cache.*\\.rds$", full.names = TRUE)[1]
 cm <- colormip_search("mip/sren_gfp_JRC2018VNCU_HR_colormip.png",
   library = if (is.na(idx)) file.path(BANC_MIPS, "JRC2018_VNC_UNISEX_461") else NULL, library_index = if (is.na(idx)) NULL else idx,
   threshold = 100L, z_tolerance = 8L, xy_shift = 3L, mirror = TRUE, mc.cores = 8L, verbose = FALSE)
-cm$root_888 <- sub("_in_JRC2018.*", "", basename(cm$path))
+cm$root_888 <- sub("_in_JRC2018.*", "", basename(cm$path)); saveRDS(cm, "data/cmip_hits.rds")
 cm <- cm %>% group_by(root_888) %>% summarise(cmip_score = max(score)) %>% ungroup()
 
 ## overlap
