@@ -214,6 +214,8 @@ source(file.path(Sys.getenv("SREN_SCRIPTS"), "05_score.R"))
    targets, weighted by path strength (`banc_edgelist(version = "v3")`,
    keyed on `root_888`).
 
+![The colour-MIP query: KDRC GFP, no neuropil mask, in JRC2018VNCU_HR.](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_v2_query_colormip.png)
+
 ```{r spsn}
 e <- bancr::banc_edgelist(version = "v3", source = "gcs")   # keyed on root_888
 spsn <- bancr::banctable_query(
