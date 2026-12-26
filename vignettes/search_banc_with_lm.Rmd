@@ -1,8 +1,8 @@
 ---
-title: "Search BANC EM with an LM colour-depth MIP (SRENs)"
+title: "Match an LM line to BANC EM neurons (SRENs)"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Search BANC EM with an LM colour-depth MIP (SRENs)}
+  %\VignetteIndexEntry{Match an LM line to BANC EM neurons (SRENs)}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -17,876 +17,331 @@ knitr::opts_chunk$set(
 
 # Goal
 
-Take a 3-D light-microscopy image of a candidate **SREN** (sex-peptide-
-receptor rectal enteric neuron) and use it as a query against the
-[BANC female adult connectome](https://www.thebancconnectome.org/) to
-recover the matching EM neuron(s). SRENs are a pair of cells at the
-posterior tip of the abdominal ganglion that express the sex peptide
-receptor and send efferent processes to the rectum; they are required
-for the rod-shaped fecal pellets ("RODs") that mated females produce in
-response to seminal-fluid sex peptide. See Chae et al., *Citations*
-below, for the upstream/downstream circuit context.
+SRENs (sex-peptide-receptor rectal enteric neurons) are a pair of cells
+at the posterior tip of the abdominal ganglion (AG). They express the sex
+peptide receptor, send processes to the rectum, and are needed for the
+rod-shaped fecal pellets that mated females produce (Chae et al., see
+*Citations*). We want the matching neurons in the
+[BANC](https://www.thebancconnectome.org/) female connectome.
 
-The pipeline starts from the raw `.lsm` (a 40× confocal stack of the
-abdominal tip with the cord at an angle in the field of view) and
-lands a clean BANC ranking:
+The input is one female ventral nerve cord labelled with the SREN line:
+a 40x confocal stack of the AG tip (GFP + nc82), and a whole-cord
+registration of the same animal to JRC2018VNCF made upstream at KDRC.
+This vignette shows how to:
 
-1.  **Extract** GFP (label) and NC82 (anatomical reference) from the
-    LSM at native voxdims via
-    `inst/python/lsm_to_nrrd.py`.
-2.  **PCA pre-rotate** the LSM onto JRC2018VNCF axes
-    (`inst/python/lsm_pca_rotate.py`). The NC82 tissue mask's principal
-    axes are aligned to template (X, Y, Z); the GFP CoG is anchored to
-    a known abdominal-ganglion reference point so the rotated volume
-    lands at the right tip in template coords. No Elastix optimiser run
-    — the partial FOV / weak metric overlap made the rigid+affine
-    optimiser unreliable, and PCA + an explicit anchor is more robust.
-3.  **Mask GFP by the NC82 neuropil** (`inst/python/lsm_neuropil_mask.py`).
-    Over half of the raw GFP voxels (52% in our female sample) sit
-    outside the cord neuropil — bleed-through into cuticle, rectal
-    muscle, and background. Restricting to in-neuropil GFP triples the
-    cMIP pixel-match count and promotes the right BANC matches.
-4.  **Bridge** the JRC2018VNCF NRRD into `JRC2018VNCU_HR` (the
-    NeuronBridge VNC reference grid, 573 × 1119 × 219 voxels @ 0.461 ×
-    0.461 × 0.7 µm) via the Saalfeld lab H5 displacement field shipped
-    by [navis-flybrains](https://github.com/navis-org/navis-flybrains).
-5.  **Render** a colour-depth MIP of the bridged label channel with
-    `neuronbridger::nrrd_to_mip(target_space = "VNC")`.
-6.  **Search** that MIP against the BANC efferent MIP library (~1,033
-    `flow == "efferent"` cells in v888, 782 rendered) using
-    `colormip_search()`.
-7.  **NBLAST** the SREN intensity-weighted dotprops against the full
-    efferent library using `nat.nblast::nblast(..., normalised = TRUE)`
-    both directions and reporting the **fwd+rev mean**. Points are
-    bridged from JRC2018VNCF µm into BANC µm via the **full elastix
-    JRC2018F→BANC chain** (`bancr::banc_to_JRC2018F(..., method =
-    "elastix", inverse = TRUE)`) — a stack of manual affine + elastix
-    affine + coarse B-spline + fine B-spline. An earlier revision of
-    this vignette used the simpler `bancr::jrcvnc2018f_to_banc_tpsreg`
-    (a 5710-landmark TPS approximation) but that mapping collapses
-    bilateral signal onto one side of the cord at the abdominal tip;
-    the full elastix chain preserves it.
-8.  Render top-K BANC meshes overlaid on the SREN cloud as 2-D
-    `nat.ggplot` panels in BANC native µm, plus a side-by-side cMIP of
-    the SREN query and the top BANC hit, plus a bilateral-pair overlay
-    for the current best hypothesis (`EN00B016`).
+1. check how good each registration really is, with a test that
+   over-fitting cannot pass;
+2. turn the GFP into a signal that keeps the cell bodies and exit
+   bundle, which lie outside the neuropil;
+3. score every BANC VNC efferent with five independent lines of evidence:
+   overlap, colour-MIP, NBLAST, cell-body position, and connectivity
+   from sex-peptide sensory neurons (SPSNs);
+4. read the evidence together and say how far it supports a call.
 
-> **Why use BANC for this?** BANC is the only female adult *Drosophila*
-> CNS currently reconstructed at synapse resolution (v888 here, brain
-> + VNC). Identifying the EM counterpart of the SRENs gives us their
-> downstream connectivity —
-> the descending input from SAG (Sex Peptide Abdominal Ganglion)
-> neurons, the ascending afferents that signal back to the brain, and
-> the rectal target. Colour-MIP search + NBLAST against BANC is the
-> route to recovering these cells from a single LM volume.
+**Result, in short.** Morphology and cell-body position agree on the
+`abd_Dsx_OA` / abdomen-neurosecretory efferent family, specifically BANC
+`EFFabg40`, `EFFabg43`, `EFFabg45` and `EFFabg39` (MANC `MNad17`,
+`MNad48`, `MNad69`, `MNad04`). Their somata sit 7–14 µm from the two
+compact GFP features at the AG tip. Connectivity from SPSNs ranks a
+neighbouring part of the same family highest (`EFFabg44/48/49`,
+`MNad13/03`), but those cells score worse on morphology and their somata
+are 29–111 µm from the GFP. No single cell explains most of the signal,
+so the call is at family level, with named cells to check by eye.
 
-![Top-6 BANC efferent matches for the SREN query (cMIP, npmask)](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/banc_colormip_sren_top_hits.png)
+![Registration QC: nc82 correlation (top) and the held-out GFP check (bottom)](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_v2_registration_qc.png)
 
 # What's in the package
 
-Neither the source `.lsm` (~480 MB, private) nor the BANC efferent
-MIP library (~12 MB across 782 PNGs) ship with `neuronbridger`. The
-vignette walks through the download steps; the only artefacts shipped
-are the rendered figures under `inst/images/`:
+The source images are private and do not ship. The reproducer is
+`inst/scripts/banc_colormip_sren.R`, which runs six step scripts in
+`inst/scripts/sren/`:
 
-* `banc_colormip_sren_query.png` — SREN query MIP in JRC2018VNCU_HR
-  after PCA pre-rotation + neuropil mask.
-* `banc_colormip_sren_top_hits.png` — top-6 hits from
-  `colormip_search()` (BANC EM mesh in purple, SREN LM cloud coloured
-  by depth, faded by intensity). Each tile shows a top-down YX view +
-  an XZ side projection. Plotted in BANC native µm; SREN cloud
-  bridged via the full elastix JRC2018F→BANC chain.
-* `banc_colormip_sren_nblast_top.png` — same layout, ranked by NBLAST
-  fwd+rev mean (normalised) against the full ~1,033-cell efferent
-  library.
-* `banc_colormip_sren_en00b016_pair.png` — the two BANC cells whose
-  `manc_cell_type = EN00B016` (candidate SREN bilateral pair):
-  `720575941680133053` (left, BANC `cell_type = EFFabg09`, ACh) +
-  `720575941659397456` (right, BANC `cell_type = EN00B016`,
-  octopamine).
-* `banc_colormip_sren_vs_top_hit.png` — side-by-side cMIP of the SREN
-  query and the current top BANC cMIP hit (label written dynamically
-  from live SeaTable annotations, since these have shifted over
-  successive proofreading rounds).
+| script | does |
+| :----- | :--- |
+| `00_config.R`, `qc_helpers.R` | paths, template constants, registration QC metric |
+| `01_inputs.R` | 40x LSM to NRRDs; KDRC whole-cord TIF onto the JRC2018VNCF grid |
+| `02_register.R` | 40x chained into the KDRC frame; nc82 + GFP QC table |
+| `03_signal.R` | GFP as points, compact cell-body features |
+| `04_banc_pool.R` | BANC VNC efferents, L2 dotprops and somata bridged to JRC2018VNCF |
+| `05_score.R` | overlap, colour-MIP, NBLAST, soma distance, SPSN 2-hop; one table |
+| `06_figures.R` | figures (lacroix palette; Illustrator-safe PDFs + PNGs) |
 
-A self-contained reproducer is at `inst/scripts/banc_colormip_sren.R`.
-The Python helpers it shells out to live under `inst/python/`:
-`lsm_to_nrrd.py`, `lsm_build_nc82_mask.py`, `lsm_pca_rotate.py`,
-`lsm_neuropil_mask.py`.
+Elastix parameter files are in `inst/extdata/elastix_sren/`. The
+figures shown here are `inst/images/sren_v2_*.png`.
 
 # Prerequisites
 
-```{r install, eval = FALSE}
-# R packages
-if (!require("remotes")) install.packages("remotes")
+```{r install}
 remotes::install_github("natverse/neuronbridger")
-remotes::install_github("flyconnectome/bancr")    # BANC meshes + meta
-remotes::install_github("natverse/nat.ggplot")    # 2-D neuron panels
+remotes::install_github("flyconnectome/bancr")   # BANC meta, L2 skeletons, JRC2018F bridge, edgelist
 
-# External tooling (one-off)
-#   * Java 17+ (Saalfeldlab RenderTransformed JAR runtime)
-#   * gsutil (Google Cloud SDK), authenticated to BANC's GCS bucket
-#   * Python deps for the LSM pipeline:
-#       conda activate r-reticulate
-#       pip install tifffile SimpleITK scipy scikit-image pillow matplotlib
-#
-# The Saalfeldlab JRC VNC H5 transforms (~110 MB), via the navis
-# `flybrains` Python package:
-#
-#   reticulate::py_run_string(
-#     "import flybrains; flybrains.download_jrc_vnc_transforms()")
-#
-# This writes JRCVNC2018U_JRCVNC2018F.h5 to ~/flybrain-data/.
+# External tools
+#   * elastix + transformix (5.x) on the PATH
+#   * Python (r-reticulate env) with tifffile, SimpleITK, numpy
+#   * BANCTABLE_TOKEN in .Renviron for the live banc_meta table
+#   * The Saalfeld JRC VNC H5 (JRC2018VNCF -> JRC2018VNCU_HR), for the colour-MIP query:
+#       reticulate::py_run_string("import flybrains; flybrains.download_jrc_vnc_transforms()")
+#   * The BANC VNC colour-MIP library (JRC2018_VNC_UNISEX_461), ideally with its index cache
+
+# Run everything (about 1 h, most of it elastix and L2 downloads):
+#   Rscript inst/scripts/banc_colormip_sren.R ~/sren_work
 ```
 
-```{r libraries, eval = FALSE}
-library(neuronbridger)
-library(bancr)
-library(nat); library(nat.ggplot); library(nat.nblast)
-library(arrow); library(dplyr); library(ggplot2); library(patchwork)
-library(scales)          # depth-coded SREN hue palette
-library(reticulate)
+# Step 1: How good is each registration?
+
+A registration of a partial stack can look right in a projection and
+still be wrong by tens of microns. We score every candidate the same way:
+
+* **nc82 r**: Pearson correlation of the warped nc82 with the
+  JRC2018VNCF template, inside the T3 + AG neuropil mask dilated by
+  about 10 µm, restricted to the warped field of view, on a 2x
+  downsampled grid. We call r ≥ 0.62 a pass.
+* **Held-out GFP check**: where the warped GFP lands, compared with the
+  GFP of the KDRC whole-cord registration of the same cord (centroid
+  offset and chamfer distance, µm). The GFP never enters the fit, so it
+  is an independent test.
+
+The second check matters. A B-spline is free to move tissue where nc82
+gives it no constraint, such as the cortex behind the AG tip, which is
+where most of this line's GFP lies.
+
+```{r qc-metric}
+source("inst/scripts/sren/qc_helpers.R")
+tc   <- tpl_crop()                    # JRC2018VNCF, T3 + AG part (y index 560:1164)
+mask <- tpl_mask(tc)                  # neuropil mask (Otsu on smoothed template, largest component)
+md   <- mask_dil(mask, voxdims(tc))   # dilated by ~10 um
+qc(tc, read.im3d("registration/kdrc_ch0_T3AG.nrrd"), mask, md)
+#>     r  dice cover
+#> 0.761 0.825 0.999
 ```
 
-# Step 1 — From raw LSM to a JRC2018VNCF-aligned GFP NRRD
+| registration | nc82 r | GFP centroid offset (µm) | GFP chamfer, KDRC to 40x (µm) |
+| :----------- | -----: | -----: | -----: |
+| previous: rigid PCA + GFP anchor (no optimiser) | 0.10 | 4.9 | 8.6 |
+| 40x: multi-start affine to template | 0.40 | 4.2 | 4.5 |
+| 40x: + coarse B-spline (40 µm grid) | 0.47 | 15.7 | 8.8 |
+| 40x: + fine B-spline (10 µm grid) | 0.66 | 18.7 | 15.7 |
+| **KDRC whole-cord registration** | **0.76** | reference | reference |
+| **40x: affine + coarse B-spline, then fine B-spline to the KDRC nc82** | 0.65 (0.83 vs KDRC) | **2.2** | **2.2** |
 
-The raw LSM here is a partial FOV of the abdominal tip with the cord
-at an angle — the tip is roughly in the middle of the image and the
-rest of the VNC would be off to the top-right. A whole-VNC Elastix
-recipe doesn't work (the optimiser keeps falling into local minima
-that put the cord on the wrong hemisphere), so we use a deterministic
-PCA pre-rotation instead.
+Four things follow.
 
-```{r lsm-to-jrcvncf}
-WORK   <- tempfile("banc_colormip_work_"); dir.create(WORK, recursive = TRUE)
-LSM    <- "/path/to/20250306_C24-53_EN1-5-1060_female_vnc_40x-2.lsm"
-TPL    <- "/path/to/JRC2018_VNC_FEMALE_461.nrrd"
-py     <- reticulate::conda_python("r-reticulate")
-pydir  <- system.file("python", package = "neuronbridger")
+* **The previous registration failed.** A rigid PCA rotation anchored on
+  the GFP centre of gravity has r = 0.10. Its GFP lands near the right
+  place because it was anchored there, but the tissue around it is not
+  aligned.
+* **nc82 r alone can be gamed.** The fine B-spline straight to the
+  template passes on nc82 (0.66) while moving the GFP by about 19 µm. It
+  over-fits outside the neuropil, so do not use it.
+* **The KDRC whole-cord registration is the best frame.** It passes
+  (r = 0.76, and its field covers the whole T3 + AG mask), and it is the
+  same animal: the 40x nc82 fits it at r = 0.83.
+* **The 40x stack can be carried into that frame.** After a multi-start
+  affine (48 starts over rotation, flip and pixel scale) and a coarse
+  B-spline to the template, a fine B-spline to the KDRC nc82 places the
+  40x GFP within 2.2 µm of the KDRC GFP. We use the KDRC GFP as the
+  primary signal and the 40x chain as a check at higher resolution.
 
-# (a) Split the LSM into per-channel NRRDs. For this acquisition
-#     ch0 = GFP, ch1 = unused red, ch2 = NC82.
-system2(py, c(file.path(pydir, "lsm_to_nrrd.py"), LSM, WORK,
-              "--prefix", "sren_female",
-              "--gfp-channel", 0L, "--nc82-channel", 2L))
-
-# (b) NC82 tissue mask (Otsu + close + largest CC + small dilation).
-system2(py, c(file.path(pydir, "lsm_build_nc82_mask.py"),
-              file.path(WORK, "sren_female_nc82.nrrd"),
-              file.path(WORK, "sren_female_nc82_mask.nrrd")))
-
-# (c) PCA pre-rotate onto JRC2018VNCF axes, anchor GFP CoG at
-#     (131, 508, 92) um -- this is the GFP CoG of the upstream KDRC
-#     registered TIF, taken as a known-good rough placement of the SREN
-#     arborisation in template coords.
-#
-#     PC1 (longest mask axis) -> template Y (anterior-posterior)
-#     PC2 (medium)             -> template X (lateral)
-#     PC3 (shortest)           -> template Z (dorso-ventral)
-#     Sign of PC1 is set so the GFP CoG projects positively onto PC1
-#     (i.e. lands at high template Y, the posterior tip). det(R)=+1.
-dir.create(file.path(WORK, "rot"), recursive = TRUE)
-system2(py, c(file.path(pydir, "lsm_pca_rotate.py"),
-              file.path(WORK, "sren_female_nc82.nrrd"),
-              file.path(WORK, "sren_female_gfp.nrrd"),
-              file.path(WORK, "sren_female_nc82_mask.nrrd"),
-              TPL,
-              file.path(WORK, "tip_mask.nrrd"),      # ignored, see --target-um
-              file.path(WORK, "rot"),
-              "--align-source", "gfp_cog",
-              "--target-um",    "\"131,508,92\""))
+```{r register}
+Sys.setenv(SREN_SCRIPTS = normalizePath("inst/scripts/sren"))
+setwd("~/sren_work")
+source(file.path(Sys.getenv("SREN_SCRIPTS"), "01_inputs.R"))
+source(file.path(Sys.getenv("SREN_SCRIPTS"), "02_register.R"))   # writes registration/registration_qc.csv
 ```
 
-The script writes `rot/nc82_rot.nrrd`, `rot/gfp_rot.nrrd`, and
-`rot/nc82_mask_rot.nrrd`, all sharing the same physical origin and
-voxdims (0.4 µm XY / 0.7 µm Z) with identity Direction. The R wrapper
-in `inst/scripts/banc_colormip_sren.R` then resamples these onto the
-JRC2018VNCF grid via SimpleITK (one-shot linear resample), so the
-output reads cleanly as a template-space NRRD.
+# Step 2: Keep the signal outside the neuropil
 
-# Step 2 — Mask GFP by the NC82 neuropil
+The previous pipeline masked the GFP to the nc82 neuropil before
+searching. For this line that throws away most of the evidence. In the
+KDRC frame about 80% of the GFP lies outside the template neuropil,
+behind and below the AG tip. That is where the cell bodies and the
+exiting bundle are.
 
-A simple Otsu of the resampled NC82 gives a neuropil mask; we zero
-any GFP voxel that falls outside it. About **half of the raw GFP
-voxels in this acquisition sit outside the neuropil** — fluorescence
-bleed-through into cuticle, rectal muscle, and background — so this
-step is a big lever:
+We threshold the smoothed GFP at 8% of its near-maximum (99.9th
+percentile), which keeps fibres and drops background, and discard specks
+under 15 voxels. Then we look for compact bright features.
 
-```{r npmask}
-system2(py, c(file.path(pydir, "lsm_neuropil_mask.py"),
-              "nc82_PCAonly_JRC2018VNCF.nrrd",    # rotated + resampled NC82
-              "gfp_PCAonly_JRC2018VNCF.nrrd",     # rotated + resampled GFP
-              "gfp_PCAonly_neuropilmasked_JRC2018VNCF.nrrd",
-              "--mask-out", "neuropil_mask_JRC2018VNCF.nrrd"))
-#> NC82 Otsu threshold: 40.04
-#> neuropil mask voxels: 5,462,433
-#> GFP after neuropil mask: nonzero 36,798  (49.9% of pre-mask)
+```{r signal}
+source(file.path(Sys.getenv("SREN_SCRIPTS"), "03_signal.R"))
+#> KDRC signal vox 70429 in neuropil 0.19 | 40x 33216 0.16
+#>   feature     x     y     z  extent (x, y, z)   in neuropil
+#>         1   143   260   100   7 x  6 x 22 um     no   (18 um behind the AG tip)
+#>         2   122   229    69   4 x  8 x  8 um     yes  (left of midline)
 ```
 
-The masked GFP NRRD on the JRC2018VNCF grid is what feeds into the
-rest of the pipeline.
+Both features appear in the KDRC GFP and in the 40x chain. Feature 2 is a
+compact solid ovoid in the raw 40x stack, the size and shape of a cell
+body. Feature 1 lies in the cortex, elongated in z and dim in nc82: a
+likely point where cell bodies and the exiting axons converge.
 
-# Step 3 — Bridge JRCVNC2018F → JRC2018VNCU_HR
+![SREN GFP in the JRC2018VNCF T3 + AG frame. Grey: template neuropil outline. Circles: compact features.](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_v2_signal.png)
 
-```{r bridge}
-ser_in_HR <- jrcvnc2018f_to_jrcvnc2018u_hr_h5(
-  input  = "gfp_PCAonly_neuropilmasked_JRC2018VNCF.nrrd",
-  output = file.path(WORK, "sren_female_in_JRC2018VNCU_HR.nrrd"))
-# ~70 s on Apple silicon with 8 threads. Output: 573 x 1119 x 219
-# voxels at 0.461 / 0.461 / 0.7 um.
+# Step 3: The BANC candidates
+
+All 847 VNC efferents in the live `banc_meta` table are candidates. Their
+L2 skeletons and soma positions are bridged into the same JRC2018VNCF
+crop with the `bancr` elastix bridge.
+
+```{r pool}
+source(file.path(Sys.getenv("SREN_SCRIPTS"), "04_banc_pool.R"))
+# data/banc_eff_crop_pts.rds: $pts (root_id, x, y, z in crop um), $meta (incl. soma_x/y/z)
 ```
 
-The H5 (`JRCVNC2018U_JRCVNC2018F.h5` from `flybrains`) stores its
-displacement field on the JRCVNC2018U grid, with `dfield` direction
-**JRCVNC2018F → JRCVNC2018U** (the file follows the brain
-`<DEST>_<SRC>.h5` naming convention used by `nat.jrcbrains`). For F → U
-image resampling we want OUTPUT (U) → SOURCE (F) lookup — the inverse
-direction — so `jrcvnc2018f_to_jrcvnc2018u_hr_h5()` passes `-i` to
-`RenderTransformed`. Asking for the `JRC2018VNCU_HR` output grid
-directly works because `JRC2018VNCU` and `JRC2018VNCU_HR` share the
-same physical coordinate system; the JAR interpolates the dfield onto
-the requested grid in one shot.
+Everything downstream assumes the bridge is accurate at the AG tip. If in
+doubt, check it by bridging BANC cells that have MANC cognates and
+comparing the two.
 
-# Step 4 — Generate the query MIP
+# Step 4: Five lines of evidence
 
-```{r query-mip}
-query_png <- nrrd_to_mip(
-  input        = ser_in_HR,
-  savefolder   = WORK,
-  method       = "direct",
-  target_space = "VNC",
-  threshold    = 0.80,
-  denoise      = "median3d",
-  format       = "png",
-  save         = TRUE,
-  overwrite    = TRUE)
+```{r score}
+source(file.path(Sys.getenv("SREN_SCRIPTS"), "05_score.R"))
+# data/sren_banc_efferent_scores.csv: one row per efferent, raw scores and ranks
 ```
 
-`threshold = 0.80` keeps the top 20 % of non-zero voxels by intensity
-in the bridged volume; the neuropil mask already removed most of the
-dim halo so this floor is just a small extra noise cut.
+1. **Overlap.** Precision is the fraction of a neuron's points (from the
+   T3/AG junction back) that fall on the dilated GFP. Recall is the
+   fraction of GFP within 4 µm of the neuron. F is their harmonic mean.
+2. **Colour-MIP.** The KDRC GFP, without a neuropil mask, is bridged to
+   JRC2018VNCU_HR, rendered as a colour-depth MIP, and searched against
+   the BANC VNC MIP library with `colormip_search(mirror = TRUE)`.
+3. **NBLAST.** The GFP points are bridged into BANC µm and compared with
+   each efferent's L2 dotprops, forward and reverse, normalised, and
+   averaged.
+4. **Cell body.** Distance from the cell's soma to the nearer compact GFP
+   feature, mirrored across the midline.
+5. **SPSN connectivity.** Input reaching the cell in two hops from the
+   six sex-peptide sensory neurons, through their 30 strongest direct
+   targets, weighted by path strength (`banc_edgelist(version = "v3")`,
+   keyed on `root_888`).
 
-![SREN query colour-MIP in JRC2018VNCU_HR (neuropil-masked GFP)](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/banc_colormip_sren_query.png)
+```{r spsn}
+e <- bancr::banc_edgelist(version = "v3", source = "gcs")   # keyed on root_888
+spsn <- bancr::banctable_query(
+  "SELECT root_888 FROM banc_meta WHERE cell_sub_class = 'sex_peptide_sensory_neuron'")
+r1  <- e |> dplyr::filter(pre %in% spsn$root_888) |> dplyr::group_by(post) |>
+  dplyr::summarise(syn = sum(count), w = sum(norm)) |> dplyr::arrange(dplyr::desc(syn))
+top <- head(r1, 30); wt <- setNames(top$w, top$post)
+sp  <- e |> dplyr::filter(pre %in% top$post) |> dplyr::mutate(pw = norm * wt[pre]) |>
+  dplyr::group_by(root_888 = post) |> dplyr::summarise(spsn_2hop = sum(pw))
+```
 
-# Step 5 — Build the BANC efferent MIP library
+The three morphology scores agree with each other (Spearman correlation
+between their ranks 0.5–0.9), and they pick the same cells.
 
-```{r build-library}
-LIB_DIR  <- file.path(WORK, "library", "mips")
-dir.create(LIB_DIR, showWarnings = FALSE, recursive = TRUE)
+![Best rank per BANC cell type for each line of evidence (of 847 efferents), and the nearest soma to a GFP feature. Dashed line: 15 µm.](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_v2_evidence.png)
 
-# Shared root for every BANC GCS path used in this vignette.
+Top cells by mean morphology rank (overlap, colour-MIP, NBLAST), with
+ranks out of 847:
+
+| BANC cell_type | MANC | side | root_888 | overlap | cMIP | NBLAST | soma to feature (µm) | SPSN 2-hop |
+| :-- | :-- | :-- | :-- | --: | --: | --: | --: | --: |
+| EFFabg40 | MNad13 | R | 720575941460652870 | 3 | 11 | 1 | 17 | 120 |
+| EFFabg45 | MNad69 | R | 720575941545785276 | 1 | 13 | 10 | 11 | 189 |
+| EFFabg43 | MNad48 | R | 720575941630741730 | 2 | 23 | 2 | 14 | 130 |
+| EFFabg40 | MNad17 | R | 720575941701080794 | 6 | 16 | 6 | 28 | 125 |
+| EFFabg40 | MNad49 | R | 720575941527250532 | 5 | 19 | 11 | 28 | 154 |
+| EFFabg40 | MNad17 | L | 720575941513645891 | 18 | 15 | 9 | 10 | 189 |
+| EFFabg39 | MNad04 | L | 720575941511228370 | 15 | 27 | 4 | 7 | 189 |
+| EFFabg50 | MNad12 | L | 720575941518535347 | 26 | 2 | 19 | 29 | 60 |
+| *EFFabg49* | *MNad13* | *L* | *720575941575458056* | *21* | *21* | *66* | *74* | *1* |
+| *EN00B016* | *EN00B016* | *R* | *720575941659397456* | *78* | *75* | *63* | *39* | *24* |
+
+Italic rows are earlier hypotheses, shown for comparison. A rank of 189
+on SPSN 2-hop means no 2-hop input.
+
+![The six best cells by morphology (blue, BANC L2 points bridged to JRC2018VNCF) over the SREN GFP (orange).](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_v2_top_candidates.png)
+
+# Step 5: What the evidence supports
+
+* **Family: `abd_Dsx_OA` / abdomen-neurosecretory efferents.** Every top
+  morphology cell is in this family, all exit through the abdominal nerve
+  trunk, and their somata sit at the AG tip next to the GFP features.
+* **Best cells to check by eye:** `EFFabg40` (`MNad17`/`MNad13`),
+  `EFFabg43` (`MNad48`), `EFFabg45` (`MNad69`) and `EFFabg39` (`MNad04`).
+  Their somata are 7–14 µm from a feature. That matters, because a
+  labelled cell body is strong evidence that the cell is in the line.
+* **Connectivity points elsewhere in the family.** The cells with most
+  2-hop SPSN input are `EFFabg49`, `EFFabg44` and `EFFabg48`
+  (`MNad13`, `MNad03`), annotated `cell_function = diuresis`. Their mean
+  morphology ranks are 24–173, and their somata are 29–111 µm from the
+  GFP. In this cord the line does not seem to label them, unless the GFP
+  misses their cell bodies. The earlier version of this vignette promoted
+  them on connectivity alone.
+* **`EN00B016` is out.** The right cell of that pair ranks 63–78 on every
+  morphology score.
+* **No single cell explains the signal.** The best recall is 0.12: no one
+  efferent comes within 4 µm of more than about an eighth of the GFP. The
+  line probably labels several cells. When the pool is widened to 3,362
+  cells (abdominal-nerve afferents and every cell with a soma near the
+  GFP), AG interneurons such as `INXXX409` and `INXXX329` overlap the
+  in-neuropil part as well as the efferents do. SRENs are efferent, so
+  these are not candidates for the SREN pair, but they may share the
+  label.
+
+What would settle it: a second cord of the same line, an imaged nerve
+exit, or a split line that labels the pair alone. The most direct test
+of the family call is whether the labelled cell bodies match the
+`EFFabg40/43/45/39` soma positions.
+
+# Step 6: Open the candidates in Spelunker
+
+The SREN signal is also available as a Neuroglancer precomputed layer in
+BANC voxel space, bridged with the full elastix chain.
+
+```{r ngl-links}
 GCS_ROOT <- "gs://lee-lab_brain-and-nerve-cord-fly-connectome"
-
-# (a) BANC metadata — pull from the LIVE SeaTable `banc_meta` so we
-# get the current `cell_type` + `manc_cell_type` bridge (both change
-# with proofreading). The frozen `banc_888_meta.feather` on GCS is a
-# snapshot; SeaTable is authoritative for annotation state and carries
-# both the current `root_id` and the frozen `root_888` (which is what
-# the cMIP filenames and precomputed layer object lists key on).
-# Requires `BANCTABLE_TOKEN` in `.Renviron` — see `bancr::banctable_login`.
-meta_live <- bancr::banctable_query(paste(
-  "SELECT root_id, root_888, cell_type, manc_cell_type, cell_class,",
-         "cell_sub_class, side, hemilineage, nerve, neuromere,",
-         "neurotransmitter_predicted, peripheral_target_type,",
-         "cell_function, flow",
-  "FROM banc_meta"))
-meta <- as.data.frame(meta_live) |>
-  dplyr::filter(flow == "efferent") |>
-  dplyr::select(root_888, side, hemilineage, nerve, neuromere,
-                cell_class, cell_sub_class, cell_type, manc_cell_type,
-                neurotransmitter_predicted, peripheral_target_type,
-                cell_function)
-nrow(meta)
-#> [1] 1033
-
-# (b) Match against the actual BANC color-MIP set (some efferents
-# don't have a MIP rendered yet).
-mips_root <- file.path(GCS_ROOT,
-                       "neuron_colormips/template_alignment_240721",
-                       "JRC2018_VNC_UNISEX_461") |> paste0("/")
-all_mips  <- system2("gsutil", c("ls", mips_root), stdout = TRUE)
-mip_ids   <- sub(".*/", "", sub("_in_JRC2018_VNC_UNISEX_461\\.png$", "", all_mips))
-to_get    <- all_mips[mip_ids %in% meta$root_888]
-length(to_get)
-#> [1] 782
-
-# (c) Parallel download (~2 MB total, takes <1 minute).
-writeLines(to_get, file.path(WORK, "to_get.txt"))
-system(sprintf("xargs -P 16 -I {} gsutil -q cp {} %s/ < %s",
-               LIB_DIR, file.path(WORK, "to_get.txt")))
-```
-
-# Step 6 — Search
-
-```{r search}
-res <- colormip_search(
-  query        = query_png,
-  library      = LIB_DIR,
-  threshold    = 100L,    # channel-sum brightness cutoff (signal floor)
-  z_tolerance  = 8L,      # depth-LUT-index tolerance
-  xy_shift     = 3L,      # +/- 3 px translation grid
-  mirror       = FALSE,   # SREN is unilateral
-  mc.cores     = 8L,
-  verbose      = TRUE)
-res$root_888 <- sub(".*/(\\d+)_in_JRC2018.*", "\\1", res$path)
-
-head(res[, c("root_888", "score", "n_match", "dx", "dy", "mirror")], 6)
-#>             root_888     score n_match dx dy mirror
-#> 1 720575941545785276 0.2122492     201  3 -3  FALSE
-#> 2 720575941661415804 0.1774023     168  3 -3  FALSE
-#> 3 720575941549868093 0.1636748     155  3 -3  FALSE
-#> 4 720575941513645891 0.1499472     142  3 -3  FALSE
-#> 5 720575941686473228 0.1488912     141  3 -3  FALSE
-#> 6 720575941494055038 0.1478353     140  3 -3  FALSE
-```
-
-Neuropil-masking the query pushed the top cMIP score from ~0.072
-(without the mask) to **0.21** here — three times more pixel matches
-because the noise floor that previously dominated the MIP is gone.
-
-# Step 7 — Cross-check with NBLAST fwd+rev mean (full elastix bridge)
-
-We score the SREN dotprops against the full ~1,033-cell BANC efferent
-library using `nat.nblast::nblast(..., normalised = TRUE)` both
-directions and averaging the two — the standard NBLAST scorer. Points
-are bridged from JRC2018VNCF µm into BANC µm via `bancr::banc_to_JRC2018F`
-with `method = "elastix"` (the full manual-affine + elastix-affine +
-coarse-B-spline + fine-B-spline chain shipped at
-`gs://lee-lab_brain-and-nerve-cord-fly-connectome/registrations/vnc_240721/`),
-which preserves the bilateral SREN signal at the tip. Earlier revisions
-used `bancr::jrcvnc2018f_to_banc_tpsreg` (a TPS approximation of the
-same registration) and reported forward-only NBLAST because the TPS
-placed the bridged signal on one side of the cord — that shortcut is no
-longer needed.
-
-```{r nblast, eval = FALSE}
-library(nat.nblast)
-
-# (a) Intensity-weighted SREN dotprops in BANC microns. Use ALL non-zero
-# neuropil-masked voxels (no median filter, no largest-CC selection) so
-# the bilateral pattern in the LSM survives.
-ser <- nat::read.nrrd("gfp_PCAonly_neuropilmasked_JRC2018VNCF.nrrd")
-storage.mode(ser) <- "integer"
-idx <- which(ser > 0, arr.ind = TRUE)
-ser_full <- data.frame(
-  X = (idx[,1] - 1L) * 0.461122 + 0.461122/2,
-  Y = (idx[,2] - 1L) * 0.461122 + 0.461122/2,
-  Z = (idx[,3] - 1L) * 0.7      + 0.35,
-  I = as.integer(ser[ser > 0]))
-
-set.seed(11L); N <- 50000L
-keep <- sample.int(nrow(ser_full), min(N, nrow(ser_full)),
-                   prob = ser_full$I / sum(ser_full$I))
-pts_F <- as.matrix(ser_full[keep, c("X","Y","Z")])
-# Full elastix JRC2018F -> BANC (points in um).
-pts_BANC_um <- bancr::banc_to_JRC2018F(
-  pts_F, region = "vnc", banc.units = "um",
-  inverse = TRUE, method = "elastix")
-ser_dp <- nat::dotprops(pts_BANC_um, k = 5L)
-
-# (b) Full-library NBLAST (~1,033 BANC efferents). The L2 dotprops are
-# pre-cached locally as an .rds: fetch each cell's L2 skeleton with
-# `bancr::banc_read_l2dp(meta$root_888)` once, drop NULLs/duplicates,
-# and `saveRDS()` the resulting `neuronlist` so this step is offline.
-banc_dps <- readRDS("banc_l2dp_efferent_full.rds")
-banc_dps <- banc_dps[!sapply(banc_dps, is.null)]
-banc_dps <- banc_dps[!duplicated(names(banc_dps))]
-
-fwd <- nat.nblast::nblast(ser_dp, nat::as.neuronlist(banc_dps),
-                          smat = nat.nblast::smat.fcwb, normalised = TRUE)
-rev <- nat.nblast::nblast(nat::as.neuronlist(banc_dps), ser_dp,
-                          smat = nat.nblast::smat.fcwb, normalised = TRUE)
-nb <- data.frame(root_888    = names(fwd),
-                 nblast_mean = (as.numeric(fwd) + as.numeric(rev)) / 2)
-nb <- merge(nb, meta, by = "root_888")
-nb <- nb[order(-nb$nblast_mean), ]
-head(nb[, c("root_888", "nblast_mean", "cell_type", "manc_cell_type",
-            "cell_sub_class", "side", "neurotransmitter_predicted")], 6)
-```
-
-Under this pipeline, the top-6 NBLAST hits are dominated by BANC
-`cell_type = EFFabg40` and its close relatives (`EFFabg43`, `EFFabg45`),
-all sitting inside `cell_sub_class = "abdomen_neurosecretory_cell"` or
-`"abd_Dsx_OA"`. These are **doublesex-expressing sex-dimorphic
-abdominal neurosecretory cells**, largely octopaminergic — a much
-better biological match for "sex-peptide-receptor rectal enteric
-neuron" than the motor-neuron interpretation an earlier revision of
-this vignette proposed. The MANC bridge (`manc_cell_type`) resolves
-these to legacy MANC names like `MNad17`, `MNad48`, `MNad04`, `MNad69`.
-
-![Top-6 BANC efferent hits ranked by NBLAST fwd+rev mean (full-elastix bridge)](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/banc_colormip_sren_nblast_top.png)
-
-# Step 8 — Side-by-side: SREN query vs top BANC cMIP hit
-
-![SREN LM (left) vs top BANC cMIP hit (right)](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/banc_colormip_sren_vs_top_hit.png)
-
-# Step 8b — The hypothesised SREN pair: manc_cell_type EN00B016
-
-Neither the cMIP top nor the NBLAST top puts *specifically* the
-canonical SPR pair at rank 1, but both consistently rank a bilateral
-pair with `manc_cell_type = "EN00B016"` (exactly 2 cells, one per side
-in BANC) in the top ~10 % of the library. These are the biologically
-motivated SREN candidates:
-
-* left  — root_888 `720575941680133053`, BANC `cell_type = EFFabg09`,
-  MANC `EN00B016`, `abdomen_motor_neuron`, ACh (hemilineage 06A);
-* right — root_888 `720575941659397456`, BANC `cell_type = EN00B016`,
-  MANC `EN00B016`, `ventral_nerve_cord_neurosecretory_cell` /
-  `abdomen_neurosecretory_cell`, octopamine (hemilineage 00B).
-
-They meet the bilateral-pair expectation for a sex-peptide-receptor
-population and land in the `abd_Dsx_OA` family the search prefers.
-Their MANC bridge to a single `EN00B016` label suggests MANC groups
-them as one cell type across sides even though BANC currently
-annotates them as distinct `cell_type` names.
-
-![Hypothesised SREN pair (BANC manc_cell_type EN00B016)](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/banc_colormip_sren_en00b016_pair.png)
-
-# What we recovered
-
-Under PCA pre-rotation + neuropil mask + full-elastix JRC2018F→BANC
-bridge + NBLAST fwd+rev mean, the top-6 BANC efferents are all in the
-**`abd_Dsx_OA` / abdomen-neurosecretory** family (`cell_class =
-ventral_nerve_cord_neurosecretory_cell`), spread across a handful of
-BANC `EFFabg*` cell_types and their MANC bridges:
-
-| rank | BANC `cell_type` | MANC `manc_cell_type` | side  | NT          | cell_sub_class            |
-| ---: | :--------------- | :-------------------- | :---  | :---------  | :------------------------ |
-| 1    | **EFFabg40**     | MNad17                | right | octopamine  | abdomen_neurosecretory    |
-| 2    | **EFFabg40**     | MNad17                | right | octopamine  | abdomen_neurosecretory    |
-| 3    | **EFFabg43**     | MNad48                | right | octopamine  | abd_Dsx_OA                |
-| 4    | EFFabg39         | MNad04                | left  | octopamine  | abd_Dsx_OA                |
-| 5    | **EFFabg40**     | MNad17                | right | dopamine    | abdomen_neurosecretory    |
-| 6    | **EFFabg40**     | MNad48                | left  | —           | abdomen_neurosecretory    |
-
-`EFFabg40` (7 cells total in v888) accounts for most of the top hits;
-its MANC bridge is `MNad17`. The precise identity is **most likely a
-member of the `abd_Dsx_OA` / abdomen-neurosecretory family**; the best
-specific candidate for the SREN bilateral pair is `manc_cell_type =
-EN00B016` (2 cells, one per side). Both L and R members appear in the
-top ~10 % of the ranking.
-
-# Step 9 — Cycling through candidates and inspecting the deformation
-
-Two animated illustrations. Both are the kind of view Neuroglancer can
-show interactively but that a static vignette benefits from as a gif —
-one for the registration deformation itself, one for the candidate
-list.
-
-## SREN LM cloud with each top BANC candidate, in order
-
-A slow cycle through the top-6 NBLAST hits + the two hypothesised
-SREN candidates (manc_cell_type `EN00B016`), overlaid on the
-elastix-aligned SREN LM cloud in BANC µm. This is the fastest way to
-"look through" the ranked list and see whether a given candidate's
-dendritic tree traces the LM signal.
-
-![Top NBLAST candidates + hypothesised SREN pair on the SREN LM cloud (BANC um, full-elastix bridge)](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_candidates_cycle.gif)
-
-## The JRC2018VNCF -> BANC deformation, hull only, via `deformetricar`
-
-The full-elastix chain (Step 7) is the recommended bridge; it does
-the heavy lifting from JRC2018F voxel intensity to BANC synapse
-density. As a separate experiment we tried an alternative
-registration using [deformetricar](https://github.com/natverse/deformetricar)
-— fitting a diffeomorphism between the two VNC neuropil hulls (the
-JRC2018VNCF outer surface and `bancr::banc_vnc_neuropil.surf`), driven
-by shape alone, no image content.
-
-```{r deformetrica, eval = FALSE}
-library(deformetricar)
-# Source: JRC2018VNCF hull (isosurface of the female VNC template)
-jrc_hull  <- Rvcg::vcgIsosurface(unclass(tpl >= thr), threshold = 0.5,
-                                 spacing = c(0.461, 0.461, 0.7))
-# Target: BANC VNC neuropil hull (bancr::banc_vnc_neuropil.surf, in um)
-banc_hull <- bancr::banc_vnc_neuropil.surf
-
-pre <- affine_prealign(jrc_hull, banc_hull, type = "similarity")
-fit <- deformetrica_register(
-  source = pre$apply(jrc_hull),
-  target = banc_hull,
-  kernel_width = 50,          # 50 um kernel
-  object_type  = "SurfaceMesh",
-  workdir      = "dfca_out",
-  device       = "auto")
-```
-
-The flow gif shows the JRC hull morphing into the BANC hull; the top
-BANC NBLAST hit is drawn as the purple mesh for reference:
-
-![Deformetrica flow: JRC2018VNCF hull morphing onto the BANC VNC hull (top BANC hit in purple)](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_jrc_to_banc_flow.gif)
-
-**Bottom line: hull-only isn't enough for this problem.** The
-deformetrica warp fit hull → hull very well (~20 s on CPU), but when
-we apply the resulting deformation to the SREN cloud, the candidate
-ranks collapse (our hypothesised pair drops to rank ~700–800, and the
-top-15 is dominated by *hind_leg_motor_neuron* cells rather than
-abd_Dsx_OA neurosecretory ones). The reason is that the outer hull
-constrains only the perimeter; the interior gets whatever deformation
-the RKHS kernel prefers, which happens to shift the tip signal into
-the wrong internal compartment. To make deformetrica competitive here
-we'd need to feed it internal landmarks too — a family of matched
-neuropil sub-surfaces on both sides, similarly to what the
-`mosquito-to-fly` vignette does. The follow-up experiment below (MANC-
-cognate driven refinement) tries exactly that.
-
-## The MANC-cognate refinement of the JRC2018VNCF -> BANC bridge
-
-Following the pattern of the `malecns-to-banc` vignette in
-`deformetricar`, we tried to improve the JRC → BANC bridge in the
-**abdominal region specifically** by using cognate cell pairs from
-the male VNC connectome (MANC) that BANC's SeaTable annotates via
-its `manc_match` column. There are ~102 `abd_Dsx_OA` /
-`abdomen_neurosecretory_cell` BANC cells with a MANC match.
-
-Two headline pieces of work were needed to get this off the ground:
-
-1. **Bootstrap a MANC → JRCVNC2018F bridge.** The `nat.jrcbrains`
-   graph carries `MANC ↔ JRCFIB2022M`, `JRCFIB2022M ↔ JRC2018M` and
-   `JRCVNC2018F ↔ JRCVNC2018U/M`, but **no chain from MANC to any
-   JRCVNC template**. We built one from the cognate pairs themselves:
-   for each of the 102 BANC-MANC pairs, bridge the BANC skeleton into
-   JRC2018VNCF via the elastix chain and pair with the MANC skeleton
-   in its native 8-nm-voxel space, then fit a thin-plate spline
-   (`nat::tpsreg`) on the centroid landmarks.
-2. **Multi-object deformetrica fit** with the malecns-to-banc pattern:
-   `deformetrica_register_multi()` per (cell_type, side) using
-   core-frame skeletons (Varifold), plus a weak whole-VNC-hull
-   landmark anchor. Kernel = target-diagonal / 12 per the updated
-   [deformetricar README](https://natverse.github.io/deformetricar/).
-   Both sources and targets were placed in BANC µm (MANC bridged
-   through JRC then through elastix) so the fit is a *small refinement*
-   on top of the elastix bridge — that's what the malecns pattern does
-   for the brain.
-
-```{r deformetrica-refine, eval = FALSE}
-library(deformetricar)
-
-# ~102 BANC-MANC cognate pairs in abd_Dsx_OA / abdomen_neurosecretory
-r <- bancr::banctable_query("SELECT root_id, cell_type, manc_match, side FROM banc_meta
-                              WHERE (cell_sub_class='abd_Dsx_OA' OR
-                                     cell_sub_class='abdomen_neurosecretory_cell')
-                                AND manc_match IS NOT NULL AND manc_match != ''")
-
-# Bootstrap a MANC -> JRCVNC2018F TPS from cognate-pair centroids.
-# (BANC side goes native -> JRC via banc_to_JRC2018F(method="elastix");
-#  MANC side comes from neuprintr in 8-nm voxels, scaled to um.)
-# ... build src (MANC um centroid) + tgt (JRC um centroid) matrices ...
-manc_to_jrc <- nat::tpsreg(sample = src_centroids, reference = tgt_centroids)
-
-# Bring MANC skels into JRC then BANC (composed with the elastix bridge)
-manc_in_banc <- nat::nlapply(manc_sk, function(x) {
-  pts <- nat::xform(nat::xyzmatrix(x), manc_to_jrc)
-  nat::xyzmatrix(x) <- bancr::banc_to_JRC2018F(
-    pts, region = "vnc", banc.units = "um",
-    inverse = TRUE, method = "elastix"); x
-})
-
-# Multi-object fit, per (cell_type, side) group, on core-frame skels
-fit <- deformetrica_register_multi(
-  srcs = manc_cores_by_group, tgts = banc_cores_by_group,
-  kernel_width = diag / 12,          # ~50 um
-  data_sigma = 0.5,
-  landmarks = list(source = banc_hull_pts, target = banc_hull_pts),
-  landmark_sigma = 5,
-  timepoints = 10L, max_iterations = 40L, device = "cpu")
-
-# Compose for the SREN cloud: elastix JRC -> BANC first, then refine.
-pts_banc_elx <- bancr::banc_to_JRC2018F(sren_pts_jrc, region = "vnc",
-                                         banc.units = "um",
-                                         inverse = TRUE, method = "elastix")
-pts_banc_refined <- nat::xform(pts_banc_elx, fit)
-```
-
-### Results (scoring fwd + rev independently)
-
-Under this refinement, the SREN's hypothesised **EN00B016** pair sits
-at rank_fwd = **67** / rank_rev = **57** for the right cell, and
-90 / 84 for the left — essentially unchanged from the elastix-only
-baseline (58/59 for right, 88/86 for left). The refinement doesn't
-materially move the candidate ranks.
-
-But the **top-10 under the refinement is much more biologically
-coherent** than under elastix alone — nearly every top entry is a
-`EFFabg40`/`EFFabg43`/`EFFabg45` cell in the `abd_Dsx_OA` or
-`abdomen_neurosecretory_cell` family, i.e. the correct broad
-identity for a sex-peptide-receptor abdominal neurosecretory
-population.
-
-There is also a useful diagnostic that would be **hidden by the
-fwd+rev mean**: several top candidates by forward-NBLAST are far
-worse by reverse. E.g. the rank-1 forward hit (`EN00B010`) ranks 47
-by reverse — a signature that the warped SREN cloud partially maps
-inside that neuron's arbour but the neuron extends much further than
-the LM signal covers (or vice-versa). Scoring both directions
-separately catches this; the mean would flatten it. This is the
-reason the vignette now reports fwd and rev as independent columns.
-
-![Geodesic flow of MANC cognate neurons (pink) morphing onto their BANC counterparts (blue) inside the BANC VNC hull, under the deformetrica refinement fit](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_manc_banc_flow.gif)
-
-**Verdict**: The MANC-cognate refinement is a working
-[malecns-to-banc](https://natverse.github.io/deformetricar/articles/malecns-to-banc.html)-style
-pattern for the VNC and produces a top-hit list that's more
-biologically consistent than the elastix bridge alone, but for *this
-specific SREN identification* it doesn't rescue the candidates that
-the elastix bridge already puts in the top ~10 %. That's an honest
-result: the elastix chain is already doing most of the alignment
-work for this cell family; the refinement is polish. It would matter
-more for cells with sparser cognate coverage or where the elastix
-bridge has bigger local errors — a fair use case for future runs.
-
-Note also that a followup approach would be to keep going with the
-
-## Where the hull-only approach falls down (historical experiment)
-
-The originally-experimented "just fit the two VNC outer hulls" case
-is documented above and remains as a cautionary tale — a nice
-demonstration of the READMEs "hull alone is not enough; add matched
-interior landmarks" rule. To skip through it: to make deformetrica
-competitive here
-we'd need to feed it internal landmarks too — a family of matched
-neuropil sub-surfaces on both sides, similarly to what the
-`mosquito-to-fly` vignette in `deformetricar` does. For now the full
-image-driven elastix chain is the better bridge; this experiment is a
-useful negative result and a template for a future improvement.
-
-# Step 10 — Open each match in Spelunker
-
-Four Neuroglancer **precomputed** layers ship the SREN LM signal in
-BANC voxel space, corresponding to successive refinements of the
-JRC2018F→BANC bridge:
-
-| GCS path | registration | voxel size |
-| :------- | :----------- | :--------- |
-| `light_level/kdrc/SREN_female_aligned240721_to_BANC.ng`             | bancr TPS (npmasked GFP)                | 800 nm |
-| `light_level/kdrc/SREN_female_aligned240721_to_BANC_elastix.ng`     | bancr TPS + per-specimen elastix        | 800 nm |
-| `light_level/kdrc/SREN_female_aligned240721_to_BANC_elastix_400nm.ng` | bancr TPS + per-specimen elastix      | 400 nm |
-| `light_level/kdrc/SREN_female_aligned240721_to_BANC_fullElastix_400nm.ng` | **full elastix chain (recommended)** | **400 nm** |
-
-Prefer `..._fullElastix_400nm.ng` — that's the registration-correct
-version, bilateral signal preserved, matching the NBLAST bridge used
-in Step 7.
-
-```{r ngl-links, eval = FALSE}
-LM_GS <- paste0("precomputed://", GCS_ROOT,
-                "/light_level/kdrc/",
+LM_GS <- paste0("precomputed://", GCS_ROOT, "/light_level/kdrc/",
                 "SREN_female_aligned240721_to_BANC_fullElastix_400nm.ng")
 BASE  <- paste0("https://spelunker.cave-explorer.org/#!middleauth+",
-                "https://global.daf-apis.com/nglstate/api/v1/",
-                "6450802162925568")
+                "https://global.daf-apis.com/nglstate/api/v1/6450802162925568")
 
-top <- head(nb, 6)
+x <- read.csv("data/sren_banc_efferent_scores.csv", colClasses = c(root_888 = "character"))
+top <- head(x, 8)
 top$ngl_url <- vapply(top$root_888, function(rid)
-  bancr::banc_lm_scene(
-    lm_url     = LM_GS,
-    layer_name = "KDRC SREN (female, full elastix, 400 nm)",
-    range      = c(1, 60),
-    opacity    = 0.55,
-    blend      = "additive",
-    ids        = as.character(rid),
-    url        = BASE,
-    shorten    = TRUE),
+  bancr::banc_lm_scene(lm_url = LM_GS, layer_name = "KDRC SREN (female, full elastix, 400 nm)",
+                       range = c(1, 60), opacity = 0.55, blend = "additive",
+                       ids = rid, url = BASE, shorten = TRUE),
   character(1))
 ```
 
-# Caveats
+# Lessons for other lines
 
-* **Anchor placement.** The PCA rotation needs a target placement in
-  template coords; we use the GFP CoG of an upstream KDRC-registered
-  TIF (131, 508, 92 µm) as the anchor. If you don't have that
-  reference, use the fixed-mask CoG fallback in `lsm_pca_rotate.py`
-  (default `--align-source nc82_mask` against a Y > 350 µm posterior
-  tip mask) and accept a few µm of placement drift.
-* **Sign disambiguation.** The PCA orientation has a residual L/R
-  ambiguity (PC2 sign). The default `--pc2-sign +1` works for this
-  acquisition; if your data lands on the wrong hemisphere, re-run with
-  `--pc2-sign -1`.
-* **Bridge accuracy — TPS is NOT enough at the abdominal tip.** The
-  first published revision of this pipeline used
-  `bancr::jrcvnc2018f_to_banc_tpsreg` (a 5710-landmark TPS
-  approximation of the elastix chain) to bridge JRC2018F→BANC. It
-  measurably *collapses bilateral signal to one side* at the abdominal
-  tip — the SREN X distribution in JRC2018VNCF was clearly bimodal
-  around midline (X = 132 µm) but landed at X ∈ [308, 472] µm in BANC,
-  entirely left of the BANC-tip midline (~X = 394 µm). We now use the
-  full elastix chain via `bancr::banc_to_JRC2018F(method="elastix")`,
-  which preserves the bilateral pattern. The bancr TPS is still fine
-  for the *brain* bridge or for coarse-scale localisation, just not
-  for the abdominal-tip topology.
-* **JRC2018VNCU_HR bridge.** The Saalfeldlab JRC VNC H5 (used for the
-  cMIP rendering step) is generated from population averages and is
-  small in the body of the VNC but can be imprecise at the periphery
-  (where SREN axons leave). For sub-voxel precision, register your
-  specific NC82 channel onto JRC2018VNCU_HR via Elastix
-  multi-resolution affine + B-spline (the same recipe as
-  `lm_to_jrc2018u_elastix` for the brain).
-* **Library coverage.** Only ~75 % of `flow == "efferent"` BANC v888
-  cells (782 / 1033) had a colour-MIP rendered at the time of writing.
-  Re-run Step 5 as more get rendered.
-* **NBLAST scoring.** With bilateral signal preserved by the full
-  elastix bridge, `mean(fwd, rev)` is the right scorer. The earlier
-  `forward-only` recipe was a workaround for the TPS-collapsed
-  unilateral query and is no longer needed.
-* **Mirror.** We still run cMIP and NBLAST with `mirror = FALSE`. The
-  SREN GFP labelling is asymmetric (dominant left + dim right in this
-  acquisition), so bilateral candidates surface as two individual
-  unilateral hits (a left cell + a right cell of the same type family)
-  rather than a single symmetric match. A mirror-aware second pass
-  would lift a contralateral counterpart if you want the pairing
-  explicit.
-* **BANC ID drift and cell-type renames.** Two annotation gotchas:
-    1. The BANC cMIP library and precomputed layers were rendered
-       from the v888 snapshot (July 2024) and their filenames encode
-       the frozen `root_888`. The live SeaTable's default `root_id`
-       column is the *current* post-proofreading ID and may differ.
-       Always join by `root_888` when going between the frozen assets
-       (cMIP filenames, GCS `banc_888_meta.feather`) and the live
-       SeaTable.
-    2. BANC cell-type names have shifted at least twice during this
-       pipeline's lifetime — a legacy "MNANmX" motor-neuron narrative
-       gave way to `MNadxxF`, and the current annotation uses the
-       `EFFabg**` prefix for VNC efferents with `manc_cell_type` as
-       the bridge to MANC nomenclature. Prefer `manc_cell_type` as a
-       reasonably stable pivot; treat any BANC `cell_type` as a
-       moving target.
-* **Cell-class re-assignment.** The `EFFabg40 / EFFabg43 / EFFabg45`
-  cluster that dominates the top hits is annotated as
-  `cell_class = ventral_nerve_cord_neurosecretory_cell` (specifically
-  in the `abd_Dsx_OA` — doublesex-expressing sex-dimorphic — family)
-  rather than as motor neurons. Earlier revisions of this vignette
-  described these cells as "abdominal MNs"; that framing is
-  superseded by the current curation.
-
-# Connectivity narrows the SREN candidate list
-
-Independent of morphology, we can ask the BANC connectome directly:
-*which efferent cells receive the strongest input, one or two hops
-away, from the curated sex-peptide sensory neurons (SPSNs)?* If the
-SRENs express the sex peptide receptor and gate ROD production in
-response to mating, they should sit downstream of the SPSN pathway.
-
-```{r spsn-connectivity, eval = FALSE}
-suppressMessages(library(bancr))
-edges <- bancr::banc_edgelist(version = "v3", source = "gcs")
-edges$pre <- as.character(edges$pre); edges$post <- as.character(edges$post)
-
-spsn <- bancr::banctable_query(
-  "SELECT root_id, side FROM banc_meta
-   WHERE cell_sub_class = 'sex_peptide_sensory_neuron'")
-# 6 curated SPSNs: reproductive-tract afferents, cell_class =
-#   reproductive_tract_sensory_neuron, peripheral_target_type =
-#   sex_peptide_receptor, cell_function = visceral_chemosensation.
-
-# 1-hop: direct SPSN synapses.
-downstream <- edges[edges$pre %in% spsn$root_id, ]
-recip <- downstream |>
-  dplyr::group_by(post) |>
-  dplyr::summarise(spsn_in_syn = sum(count),
-                   spsn_in_norm = sum(norm),
-                   n_spsn_partners = dplyr::n()) |>
-  dplyr::arrange(dplyr::desc(spsn_in_syn))
-
-# 2-hop: SPSN -> intrinsic interneurons -> efferents, weighted by
-#   path strength (norm_from_spsn * norm_from_intrinsic).
-top30 <- head(recip$post, 30)
-top30_wt <- setNames(head(recip$spsn_in_norm, 30), top30)
-h2 <- edges[edges$pre %in% top30, ]
-h2$path_wt <- h2$norm * top30_wt[h2$pre]
-```
-
-Two things pop out:
-
-1. **The top ~30 direct SPSN recipients are almost all intrinsic
-   VNC interneurons** (`cell_class = ...` unset or intrinsic;
-   `flow = intrinsic`; `cell_sub_class = ventral_nerve_cord_bilateral_
-   restricted / ipsilateral_restricted`). Only **one efferent
-   `abd_Dsx_OA` cell** sits in the top-15 (`720575941518535347`,
-   `EFFabg50` MNad12 left) — and it is explicitly annotated
-   `cell_function = "ovulation"`.
-2. **Ranking efferent `abd_Dsx_OA` / `abdomen_neurosecretory_cell`
-   cells by 2-hop reach through those SPSN-driven intrinsics**
-   produces a very tight cluster whose top members are almost *all*
-   annotated `cell_function = "diuresis, stress_tolerance,
-   pain_threshold"`. **Diuresis matches Chae et al.'s rectal-ROD
-   phenotype** (RODs are the fluid-content-dependent fecal pellet
-   morphology).
-
-**Top 10 connectivity + function-supported SREN candidates** (BANC v888,
-by 2-hop SPSN reach, all `cell_function = diuresis,stress_tolerance,
-pain_threshold`):
-
-| rank | root_id | BANC cell_type | MANC | side | hemilineage | NT | 2-hop weight |
-| ---: | :------ | :------------- | :--- | :--- | :---------- | :-- | -----------: |
-| 1 | 720575941575458056 | **EFFabg49** | MNad13 | left  | 00B | serotonin     | 0.0120 |
-| 2 | 720575941582278265 | **EFFabg48** | MNad03 | left  | 06A | acetylcholine | 0.0084 |
-| 3 | 720575941652774421 | **EFFabg48** | MNad03 | left  | 06A | octopamine    | 0.0084 |
-| 4 | 720575941550051873 | **EFFabg47** | MNad52 | left  | 13B | —             | 0.0083 |
-| 5 | 720575941577258088 | **EFFabg44** | MNad13 | left  | —   | octopamine    | 0.0072 |
-| 6 | 720575941594396267 | **EFFabg47** | MNad03 | right | 13B | acetylcholine | 0.0071 |
-| 7 | 720575941482782659 | **EFFabg44** | MNad13 | right | —   | octopamine    | 0.0071 |
-| 8 | 720575941586627462 | **EFFabg47** | MNad52 | right | 13B | gaba          | 0.0070 |
-| 9 | 720575941563946038 | **EFFabg44** | MNad13 | left  | —   | acetylcholine | 0.0070 |
-| 10 | 720575941650150129 | **EFFabg49** | MNad13 | right | 00B | gaba          | 0.0069 |
-
-**Bilateral pairs match the SREN morphology description.** The `EFFabg44`,
-`EFFabg47`, `EFFabg48`, `EFFabg49` cell types each contain matched
-left+right cells in this diuresis-annotated cluster.
-
-**This retracts the earlier `EN00B016`-pair hypothesis.** The
-morphology + hull-registration analyses in the sections above put the
-hypothesised `EN00B016` pair
-(`720575941680133053` L + `720575941659397456` R) at rank ~59–90 by
-NBLAST fwd+rev — a plausible morphology score. But by connectivity:
-
-- The **right** cell (`9397456`) sits at abd-rank **18** by 2-hop SPSN
-  reach (2-hop weight 0.006), with **no functional annotation**.
-- The **left** cell (`0133053`) has **no 2-hop path from the SPSN
-  cluster at all**.
-
-Neither cell is in the diuresis-annotated cluster. That's not a
-tie-breaker in favour of `EN00B016`; it's a signal against it, at
-least under the "SRENs are on the SPSN pathway and drive rectal
-diuresis" reading of Chae et al.
-
-**Recommendation for follow-up**: focus on the **EFFabg44 / EFFabg47 /
-EFFabg48 / EFFabg49** diuresis-annotated bilateral pairs as the
-current best SREN candidates. `EFFabg49` (MNad13) is the top-scoring
-pair on 2-hop SPSN reach and worth inspecting first (left
-`720575941575458056`, right `720575941650150129`).
-
-**Caveat**: the "diuresis, stress_tolerance, pain_threshold"
-`cell_function` label appears to be a family-level tag on the
-abd_Dsx_OA cluster; several cells outside the top-10 above (further
-down the 2-hop ranking) also carry it. Confirm-by-inspection is
-still needed — but the ranking + the functional label + the
-bilateral EFFabg47/48/49 pattern together are much stronger
-evidence than morphology alone.
+* Score every registration with nc82 r inside a dilated neuropil mask
+  **and** a held-out check. A fine B-spline can raise nc82 r while
+  moving the label tens of microns.
+* If a whole-cord registration of the same animal exists, use it as the
+  frame and register the high-resolution stack to it, not to the
+  template.
+* Do not mask the label to neuropil when cell bodies and nerve exits
+  carry the identity.
+* Check that colour-MIP can retrieve the relevant types before relying
+  on it. Used as queries against the maleCNS VNC library, BANC EM MIPs of
+  24 abdominal efferent types found their own type at median rank 11, and
+  in the top 10 only half the time.
+* Join BANC colour-MIP filenames and the v3 edgelist on `root_888`, not
+  the live `root_id`. Treat BANC `cell_type` as a moving target and
+  `manc_cell_type` as the more stable pivot.
 
 # Citations
 
-- **SREN identification (this query)**: Chae HS, Subay OH, Kim DH,
-  Yoon SE, Kim YJ. *Rectal Enteric Neurons Optimize Fecal Production
-  in Response to Mating Signals.* Conference talk, APDNC4, 2026.
-  Department of Life Sciences, Gwangju Institute of Science and
-  Technology (GIST), Gwangju 61005, Republic of Korea (corresponding
-  author: Young-Joon Kim, kimyj@gist.ac.kr; Korea Drosophila Resource
-  Center, GIST). Identifies a pair of sex-peptide-receptor neurons
-  at the abdominal-ganglion tip whose efferents innervate the rectum
-  and gate ROD production in response to mating; downstream targets
-  ascend to the brain via Trans-Tango.
+- **SREN identification**: Chae HS, Subay OH, Kim DH, Yoon SE, Kim YJ.
+  *Rectal Enteric Neurons Optimize Fecal Production in Response to
+  Mating Signals.* Conference talk, APDNC4, 2026. Gwangju Institute of
+  Science and Technology (GIST) and Korea Drosophila Resource Center.
 - **BANC connectome**: Bates et al. (2025). *The Brain-And-Nerve-Cord
   fly Connectome (BANC): a complete adult female Drosophila central
   nervous system at synapse resolution.* bioRxiv.
   <https://www.biorxiv.org/content/10.1101/2025.07.31.667571v1>
-- **NeuronBridge / ColorMIP**: Otsuna, Ito, Kawase. (2018).
-  *Color depth MIP mask search: a new tool to expedite Split-GAL4
-  creation.* bioRxiv. <https://doi.org/10.1101/318006>
-- **NBLAST**: Costa, Manton, Ostrovsky, Prohaska, Jefferis. (2016).
+- **Colour-depth MIP search**: Otsuna, Ito, Kawase (2018). *Color depth
+  MIP mask search: a new tool to expedite Split-GAL4 creation.* bioRxiv.
+  <https://doi.org/10.1101/318006>
+- **NBLAST**: Costa, Manton, Ostrovsky, Prohaska, Jefferis (2016).
   *NBLAST: Rapid, Sensitive Comparison of Neuronal Structure and
   Construction of Neuron Family Databases.* Neuron.
   <https://doi.org/10.1016/j.neuron.2016.06.012>
 - **JRC2018 VNC templates**: Bogovic et al. (2020). *An unbiased
   template of the Drosophila brain and ventral nerve cord.* PLOS ONE.
   <https://doi.org/10.1371/journal.pone.0236495>
-- **`flybrains` Python package** (Saalfeldlab JRC VNC H5
-  distribution): Schlegel et al., navis-org/navis-flybrains.
+- **elastix**: Klein et al. (2010). *elastix: a toolbox for
+  intensity-based medical image registration.* IEEE TMI.
+  <https://doi.org/10.1109/TMI.2009.2035616>
