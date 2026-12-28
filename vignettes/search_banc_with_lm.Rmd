@@ -20,7 +20,7 @@ knitr::opts_chunk$set(
 SRENs (sex-peptide-receptor rectal enteric neurons) are a pair of cells
 at the posterior tip of the abdominal ganglion (AG). They express the sex
 peptide receptor, send processes to the rectum, and are needed for the
-rod-shaped fecal pellets that mated females produce (Chae et al., see
+rod-shaped faecal pellets that mated females produce (Chae et al., see
 *Citations*). We want the matching neurons in the
 [BANC](https://www.thebancconnectome.org/) female connectome.
 
@@ -38,14 +38,14 @@ This vignette shows how to:
    from sex-peptide sensory neurons (SPSNs);
 4. read the evidence together and say how far it supports a call.
 
-**Result, in short.** Morphology and cell-body position agree on the
+**Result.** Morphology and cell-body position agree on the
 `abd_Dsx_OA` / abdomen-neurosecretory efferent family, especially BANC
 `EFFabg40`, `EFFabg43` and `EFFabg45` (MANC `MNad13`/`MNad48`/`MNad17`,
-`MNad48`, `MNad69`). Their somata sit 9–14 µm from the two compact GFP
+`MNad48`, `MNad69`). Their somata are 9–14 µm from the two compact GFP
 features at the AG tip. Connectivity from SPSNs ranks a neighbouring
 part of the same family highest (`EFFabg44/48/49`, `MNad13/03`), but
 those cells score worse on morphology and their somata are 54–73 µm from
-the GFP. There is no GFP at their somata and almost none anterior of
+the GFP. There is no GFP at their somata and almost none anterior to
 the AG tip, so the line does not label them here. No single cell
 matches well: the brightest GFP lies on the tract where efferent axons
 gather into the abdominal nerve trunk, which many efferents share, and
@@ -71,7 +71,7 @@ The source images are private and do not ship. The reproducer is
 | `05_score.R` | overlap, colour-MIP, NBLAST, soma distance, SPSN 2-hop; one table |
 | `06_figures.R` | figures (lacroix palette; Illustrator-safe PDFs + PNGs) |
 | `07_panels.R` | BANC meshes over the SREN cloud: top cMIP, NBLAST and morphology hits, EN00B016, SPSN candidates |
-| `08_signal_diagnostics.R` | neurite core of the GFP and the side view against the abdominal nerve trunk |
+| `08_signal_diagnostics.R` | neurite core of the GFP; side view with the abdominal nerve trunk |
 | `09_identity_checks.R` | narrowing checks: GFP anterior to the tip, GFP at each efferent soma, in-neuropil branches only; soma slab figure |
 
 Elastix parameter files are in `inst/extdata/elastix_sren/`. The
@@ -109,8 +109,8 @@ still be wrong by tens of microns. We score every candidate the same way:
   offset and chamfer distance, µm). The GFP never enters the fit, so it
   is an independent test.
 
-The second check matters. A B-spline is free to move tissue where nc82
-gives it no constraint, such as the cortex behind the AG tip, which is
+The held-out check is needed because a B-spline is free to move tissue
+where nc82 gives it no constraint, such as the cortex behind the AG tip, which is
 where most of this line's GFP lies.
 
 ```{r qc-metric}
@@ -133,37 +133,35 @@ qc(tc, read.im3d("registration/kdrc_ch0_T3AG.nrrd"), mask, md)
 | **KDRC + local T3/AG refinement** (affine, 40 µm and 20 µm B-spline) | **0.81** | reference | reference |
 | **40x: affine + coarse B-spline, then fine B-spline to the KDRC nc82** | 0.66 (0.83 vs KDRC) | **2.0** | **1.5** |
 
-Five things follow.
-
 * **The previous registration failed.** A rigid PCA rotation anchored on
   the GFP centre of gravity has r = 0.10. Its GFP lands near the right
   place because it was anchored there, but the tissue around it is not
   aligned.
-* **nc82 r alone can be gamed.** The fine B-spline straight to the
+* **A high nc82 r can come from over-fitting.** The fine B-spline straight to the
   template passes on nc82 (0.66) while moving the GFP by about 19 µm. It
   over-fits outside the neuropil, so do not use it.
 * **The KDRC whole-cord registration is the best frame.** It passes
   (r = 0.76, and its field covers the whole T3 + AG mask), and it is the
   same animal: the 40x nc82 fits it at r = 0.83.
-* **The 40x stack can be carried into that frame.** After a multi-start
+* **The 40x stack can be registered into that frame.** After a multi-start
   affine (48 starts over rotation, flip and pixel scale) and a coarse
   B-spline to the template, a fine B-spline to the KDRC nc82 places the
   40x GFP within 2 µm of the KDRC GFP. We use the KDRC GFP as the
   primary signal and the 40x chain as a check at higher resolution.
 * **The KDRC frame needs a local fix at the AG tip.** In the KDRC frame
   only 19% of the GFP fell inside the template neuropil, and this cord's
-  AG tip sat about 10 µm behind the template tip. A local refinement on
+  AG tip was about 10 µm behind the template tip. A local refinement on
   T3 + AG (affine, then 40 µm and 20 µm B-splines, with the template
   neuropil dilated by ~5 µm as the fixed mask) moves the tip to within
   3 µm and raises nc82 r to 0.81 and neuropil Dice from 0.87 to 0.91.
-  A check that needs no registration says it does not over-fit: in the
+  A check that needs no registration shows it does not over-fit: in the
   cord's own nc82, 27–29% of the GFP is inside neuropil, and after the
   refinement 24% is inside the template neuropil (19% before). Both
-  GFP stacks are carried through this refinement.
+  GFP stacks are transformed with this refinement.
 
-One elastix detail matters for these numbers: by default the result
-image is written as 8-bit (B-spline) or 16-bit signed (affine) and clips
-16-bit confocal data. The parameter files in
+By default elastix writes the result image as 8-bit (B-spline) or
+16-bit signed (affine), which clips 16-bit confocal data and changes
+these numbers. The parameter files in
 `inst/extdata/elastix_sren/` set `ResultImagePixelType "float"`.
 
 ```{r register}
@@ -199,7 +197,7 @@ Both features appear in the KDRC GFP and in the 40x chain. Feature 2 is a
 compact solid ovoid in the raw 40x stack, the size and shape of a cell
 body. Feature 1 lies in the cortex, elongated in z and dim in nc82: a
 likely point where cell bodies and the exiting axons converge. (Sides
-follow BANC: bridged right-side somata sit at x below the template
+follow BANC: bridged right-side somata are at x below the template
 midline, x = 131 µm.) Overall the GFP is close to bilateral: 51% of it
 lies on the fly's left.
 
@@ -296,7 +294,7 @@ left/right pair.
 
 ## Why no cell matches well
 
-The best cells still look like thin neurons lying across a cloud. Two
+Even the best cells come close to only a small part of the GFP. Two
 checks show why (`08_signal_diagnostics.R`):
 
 * **Most of the GFP is not near any neurite.** Keep only the thin, bright
@@ -304,7 +302,7 @@ checks show why (`08_signal_diagnostics.R`):
   background): 80% of it is outside the neuropil, and only 37% of it
   lies within 3 µm of any of the 847 efferents. The best eight
   efferents together cover 15% of the full signal within 4 µm.
-* **The brightest GFP sits where the efferent axons leave.** In a side
+* **The brightest GFP lies where the efferent axons leave.** In a side
   view, the large bright blobs lie on the dorsal surface of the AG tip,
   along the tract where BANC efferent axons gather into the abdominal
   nerve trunk.
@@ -323,21 +321,22 @@ positions, or connectivity.
 Three further checks (`09_identity_checks.R`, table in
 `data/sren_identity_checks.csv`):
 
-* **Where the GFP is.** Only 4% of the GFP signal lies anterior of the
+* **Where the GFP is.** Only 4% of the GFP signal lies anterior to the
   AG tip (y < 225 µm, roughly A7 and forward), and none of it runs out
   through the segmental abdominal nerves. All of it leaves through the
   abdominal nerve trunk at the posterior midline.
 * **GFP at each efferent soma** (the brightest 1 µm-smoothed GFP within
   5 µm of the BANC soma, in both stacks). The brightest efferent somata
-  are `EFFabg40` (`MNad48` and `MNad17`, left) and `EFFabg43`
-  (`MNad48`, right). Every cell of the diuresis cluster (`EFFabg44`,
+  belong to tip efferents (left `EFFabg40`, `MNad48` and `MNad17`; right
+  `EFFabg43`, `MNad48`). Every cell of the diuresis cluster (`EFFabg44`,
   `EFFabg48`, `EFFabg49`, somata in A1–A6) ranks 76th or lower, with
-  essentially no GFP at its soma, and so does `EN00B016`.
+  almost no GFP at its soma, and so does the earlier best match
+  (`EN00B016`).
 * **In-neuropil branches only.** Scored against just the GFP inside the
   template neuropil, the best cells are right-side `EFFabg40`/`EFFabg43`
   (`MNad17`) and `EFFabg45` (`MNad69`). This score is weak (best F 0.19,
-  best recall 12%), and it does not separate families: right
-  `EFFabg44` ranks 7th.
+  best recall 12%), and it does not separate families: one diuresis
+  cell (right `EFFabg44`) ranks 7th.
 
 There are no clearly round, isolated GFP cell bodies. The bright blobs at
 the tip run into the trunk where it leaves, so they look like
@@ -347,34 +346,34 @@ labelled soma could not be assigned to one of them in this registration.
 
 ![Z slabs of the AG tip: GFP (green), template neuropil edge (grey), somata of the EFFabg40/43/45 cells (magenta, type/MANC type/side) and other efferents (grey circles).](https://raw.githubusercontent.com/natverse/neuronbridger/main/inst/images/sren_v2_soma_slabs.png)
 
-The call therefore stays at the A8–A10 tip efferents that leave through
+The call stays at the A8–A10 tip efferents that leave through
 the abdominal nerve trunk: `EFFabg40`, `EFFabg43` and `EFFabg45`
-(`MNad17`, `MNad48`, `MNad69`). Soma GFP leans towards the `MNad48`
-pair, and the in-neuropil branches lean towards right-side `MNad17` and
-`MNad69`, so the two checks disagree on the single cell.
+(`MNad17`, `MNad48`, `MNad69`). The two checks disagree on the single
+cell: soma GFP is highest for the `MNad48` pair, and the in-neuropil
+branches score highest for right-side `MNad17` and `MNad69`.
 
 # Step 5: What the evidence supports
 
 * **Family: `abd_Dsx_OA` / abdomen-neurosecretory efferents.** Every top
   morphology cell is in this family, all exit through the abdominal nerve
-  trunk, and their somata sit at the AG tip next to the GFP features.
+  trunk, and their somata lie at the AG tip next to the GFP features.
 * **Best cells to check by eye:** `EFFabg40` (`MNad13`/`MNad48`/`MNad17`),
   `EFFabg43` (`MNad48`) and `EFFabg45` (`MNad69`). Their somata are
-  9–14 µm from a feature. Cell-body proximity alone is weak here,
-  because the cortex is dense: several cells of any class have somata
-  within 10 µm of each GFP blob. That matters, because a
-  labelled cell body is strong evidence that the cell is in the line.
-* **Connectivity points elsewhere in the family.** The cells with most
+  9–14 µm from a feature. A labelled cell body would be strong evidence
+  that a cell is in the line, but proximity alone is weak here because
+  the cortex is dense: several cells of any class have somata within
+  10 µm of each GFP blob.
+* **Connectivity favours another part of the family.** The cells with most
   2-hop SPSN input are `EFFabg49`, `EFFabg44` and `EFFabg48`
   (`MNad13`, `MNad03`), annotated `cell_function = diuresis`. Their mean
   morphology ranks are 42–55 of 847, and their somata are 54–73 µm from the
-  GFP. There is no GFP at their somata and almost none anterior of the
+  GFP. There is no GFP at their somata and almost none anterior to the
   AG tip, so the line does not label them in this cord. The earlier
   version of this vignette promoted them on connectivity alone.
-* **`EN00B016` is out.** The right cell of that pair ranks 69–72 on every
-  morphology score.
-* **No single cell explains the signal.** The best recall is 0.22: no one
-  efferent comes within 4 µm of more than about a fifth of the GFP. The
+* **The earlier best match (`EN00B016`) is ruled out.** The right cell of
+  that pair ranks 69–72 on every morphology score.
+* **No single cell explains the signal.** No one efferent comes within
+  4 µm of more than 22% of the GFP. The
   line probably labels several cells. When the pool is widened to 3,362
   cells (abdominal-nerve afferents and every cell with a soma near the
   GFP), AG interneurons such as `INXXX409` and `INXXX329` overlap the
@@ -385,8 +384,6 @@ pair, and the in-neuropil branches lean towards right-side `MNad17` and
 What would settle it: single-cell labelling of the line (MCFO or
 FLP-out), a higher-resolution image of the AG tip in which cell bodies
 can be told from the trunk, or a split line that labels the pair alone.
-Soma position alone will not do it at this registration accuracy,
-because the candidate somata sit within about 10 µm of each other.
 
 # Step 6: Open the candidates in Spelunker
 
@@ -417,8 +414,8 @@ top$ngl_url <- vapply(top$root_888, function(rid)
 * If a whole-cord registration of the same animal exists, use it as the
   frame and register the high-resolution stack to it, not to the
   template.
-* Do not mask the label to neuropil when cell bodies and nerve exits
-  carry the identity.
+* Do not mask the label to neuropil when the cell bodies and nerve
+  exits are what identify the cell.
 * Check that colour-MIP can retrieve the relevant types before relying
   on it. Used as queries against the maleCNS VNC library, BANC EM MIPs of
   24 abdominal efferent types found their own type at median rank 11, and
