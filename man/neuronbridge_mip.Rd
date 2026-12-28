@@ -12,7 +12,7 @@ neuronbridge_mip(
   dataset = c("detect", "by_line", "by_body"),
   images.url = "https://s3.amazonaws.com/janelia-flylight-color-depth",
   db = options("neuronbridger"),
-  version = "v2_1_1"
+  version = neuronbridge_version()
 )
 
 plot_mip(mip, db = options("neuronbridger"), file.delete = FALSE)
@@ -46,7 +46,9 @@ Lower res .jpg thumbnails come from https://s3.amazonaws.com/janelia-flylight-co
 \item{db}{the directory in which image files are saved (\code{neuronbridge_mip}), and from which they are read (\code{plot_mip}). This defaults to a temporary
 directory: \code{file.path(tempdir(),"neuronbridger")}.}
 
-\item{version}{the precomputed scores to search. For example, \code{"v2_1_1"} refers to this \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release}.}
+\item{version}{the precomputed scores to search. By default the current \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release},
+as named in \href{https://janelia-neuronbridge-data-prod.s3.amazonaws.com/current.txt}{current.txt}. Give a release, e.g. \code{"v2_1_1"}, to pin an older one.
+From v3 on, connectome neurons are named with their data set, e.g. \code{"hemibrain:v1.2.1:542634818"}.}
 
 \item{mip}{either a full path to \code{.png} file or an array describing a image file, e.g. as comes from \code{png::readPNG}.}
 

@@ -4,14 +4,21 @@
 \alias{neuronbridge_avoid}
 \title{Get LM-EM matches for one set of neurons while avoiding another set}
 \usage{
-neuronbridge_avoid(search, avoid, version = "v2_1_1", threshold = 23000)
+neuronbridge_avoid(
+  search,
+  avoid,
+  version = neuronbridge_version(),
+  threshold = 23000
+)
 }
 \arguments{
 \item{search}{data item IDs (in \code{neuronbridge_ids}) for which you want to find hits.}
 
 \item{avoid}{data item IDs (in \code{neuronbridge_ids}) that you would rather not have in your hits.}
 
-\item{version}{the precomputed scores to search. For example, \code{"v2_1_1"} refers to this \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release}.}
+\item{version}{the precomputed scores to search. By default the current \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release},
+as named in \href{https://janelia-neuronbridge-data-prod.s3.amazonaws.com/current.txt}{current.txt}. Give a release, e.g. \code{"v2_1_1"}, to pin an older one.
+From v3 on, connectome neurons are named with their data set, e.g. \code{"hemibrain:v1.2.1:542634818"}.}
 
 \item{threshold}{LM-EM matches with a \code{normalizedScore} below this value are not returned.}
 }

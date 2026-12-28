@@ -391,7 +391,7 @@ write.csv(csv_out,
 
 # Caveats
 
--   **NeuronBridge data version.** The package's default `v2_1_1` is hemibrain-only; MANC MIPs are in `v3_9_0` onwards. Always pass `version = "v3_9_0"` for a VNC workflow.
+-   **NeuronBridge data version.** The package now defaults to the current NeuronBridge release, which includes MANC. MANC MIPs are in `v3_9_0` onwards, so pass `version = "v3_9_0"` to reproduce the results below.
 -   **`normalizedScore` ceiling.** Scores are clipped at 50000. For well-matched MANC neurons the top handful of VNC lines often sit at or near the ceiling and are essentially tied — inspect the MIPs visually rather than trusting rank order blindly.
 -   **Match quality.** Always eyeball the MIPs via `scan_mip()` and, ideally, the 3-D stack for the GAL4 line before committing to an experiment.
 -   **Line contamination.** A split-GAL4 that matches a single motor neuron often also labels dozens of others. `neuronbridge_avoid()` and `neuronbridge_line_contents()` help you find cleaner drivers.

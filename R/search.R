@@ -11,7 +11,9 @@
 #' @param dataset whether the ID given is a body ID (\code{"by_body"}) from the hemibrain connectome
 #' or a genetic driver line (\code{"by_line"}). If left at \code{"detect"} then \code{neuronbridger} tries to guess to which \code{id} belongs by using
 #' \code{neuronbridger:::guess_dataset}.
-#' @param version the precomputed scores to search. For example, \code{"v2_1_1"} refers to this \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release}.
+#' @param version the precomputed scores to search. By default the current \href{https://neuronbridge.janelia.org/releasenotes/DATA}{release},
+#' as named in \href{https://janelia-neuronbridge-data-prod.s3.amazonaws.com/current.txt}{current.txt}. Give a release, e.g. \code{"v2_1_1"}, to pin an older one.
+#' From v3 on, connectome neurons are named with their data set, e.g. \code{"hemibrain:v1.2.1:542634818"}.
 #' @param ... methods passed to \code{neuronbridger:::neuronbridge_fetch}.
 #'
 #' @return a \code{data.frame} where each row corresponds to a MIP file that has been used to compute matching scores.
@@ -47,7 +49,7 @@
 #' @export
 neuronbridge_info <- function(id,
                               dataset = c("detect","by_line","by_body"),
-                              version = "v2_1_1",
+                              version = neuronbridge_version(),
                               ...){
   id = as.character(id)
   dataset = match.arg(dataset)
@@ -58,7 +60,7 @@ neuronbridge_info <- function(id,
 
     # check dataset
     if(dataset=="detect"){
-      dataset = guess_dataset(item)
+      dataset = guess_dataset(item, version = version)
     }
     pb$tick()
 
@@ -80,9 +82,11 @@ neuronbridge_info <- function(id,
     no = length(nb$results)
     nb.df = data.frame()
     for(r in nb$results){
+      r = collapse_annotations(r)
       nbr = as.data.frame(t(unnest_df(r)), stringsAsFactors = FALSE)
       nb.df = plyr::rbind.fill(nb.df,nbr)
     }
+    nb.df = add_image_urls(nb.df)
     nb.df$nb.id = nb.df$id
     nb.df$id = NULL
     nb.df$no.images = no
@@ -171,7 +175,7 @@ neuronbridge_info <- function(id,
 #'   \code{\link{neuronbridge_ids}}
 #' @export
 neuronbridge_hits <- function(nb.id,
-                              version = "v2_1_1"){
+                              version = neuronbridge_version()){
   # Get information on MIP hits
   nb.id = as.character(nb.id)
   nb.hits = data.frame()
@@ -192,12 +196,14 @@ neuronbridge_hits <- function(nb.id,
         r$image = NULL
         r = c(r, img)
       }
+      r = collapse_annotations(r)
       nbr = as.data.frame(t(unnest_df(r)), stringsAsFactors = FALSE)
       if(is.null(nbr$id) || !length(nbr$id)) next
       nb.list[[nbr$id]] = nbr
     }
     if(!length(nb.list)) next
     nb.df = do.call(plyr::rbind.fill, nb.list)
+    nb.df = add_image_urls(nb.df)
     nb.df$searched.id = n
     nb.df$nb.id = nb.df$id
     nb.df$id = NULL
@@ -212,6 +218,7 @@ neuronbridge_hits <- function(nb.id,
     nb.hits = plyr::rbind.fill(nb.hits,nb.df)
     rnames = c(rnames, rep_name(nb.df$publishedName))
   }
+  if(!nrow(nb.hits)) return(nb.hits) # some images have no matches
   rnames[duplicated(rnames)] = rep_name(x=rnames[duplicated(rnames)], sep = "_")
   rownames(nb.hits) = rnames
   nb.hits
@@ -220,14 +227,14 @@ neuronbridge_hits <- function(nb.id,
 #' @rdname neuronbridge_hits
 #' @export
 neuronbridge_search <- function(id,
-                                version = "v2_1_1",
+                                version = neuronbridge_version(),
                                 dataset = c("detect","by_line","by_body"),
                                 threshold = 10000){
   # check dataset
   id = as.character(id)
   dataset = match.arg(dataset)
   if(dataset=="detect"){
-    dataset = guess_dataset(id)
+    dataset = guess_dataset(id, version = version)
   }
 
   # Get path to ID info
@@ -242,6 +249,7 @@ neuronbridge_search <- function(id,
     nb.id = nb.info[i,"nb.id"]
     the.id = nb.info[i,"publishedName"]
     nb.hits = neuronbridge_hits(nb.id = nb.id, version = version)
+    if(!nrow(nb.hits)) next
     nb.hits$searched = the.id
     if(!is.null(threshold)){
       nb.hits = subset(nb.hits, nb.hits$normalizedScore >= threshold)

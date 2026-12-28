@@ -49,12 +49,12 @@ neuronbridge_mip <- function(id,
                              dataset = c("detect","by_line","by_body"),
                              images.url = "https://s3.amazonaws.com/janelia-flylight-color-depth",
                              db = options("neuronbridger"),
-                             version = "v2_1_1"){
+                             version = neuronbridge_version()){
   # check dataset
   dataset=match.arg(dataset)
 
   # Get path to ID info
-  nb.info=neuronbridge_info(id=id, dataset = dataset)
+  nb.info=neuronbridge_info(id=id, dataset = dataset, version = version)
 
   # Get images
   img.list=get_mip(nb.info, images.url=images.url,db=db)
